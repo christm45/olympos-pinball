@@ -1,0 +1,20 @@
+{
+  "name": "olympos-pinball",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "sim": "node tests/sim.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "@fontsource/cinzel": "^5.3.1",
+    "esbuild": "^0.28.2",
+    "opentype.js": "^2.0.2",
+    "three": "^0.187.0"
+  }
+}

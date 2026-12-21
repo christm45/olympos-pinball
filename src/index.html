@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>OLYMPOS — le flipper des dieux</title>
+<style>
+  :root { --gold: #e2b65a; --gold2: #ffdf8f; --ink: #07060c; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); color: #f3e6c4;
+    font-family: Georgia, "Times New Roman", serif; user-select: none; -webkit-user-select: none; touch-action: none; }
+  #stage { position: fixed; inset: 0; }
+  #stage canvas { display: block; }
+
+  /* afficheur matriciel */
+  #dmdWrap { position: fixed; top: 14px; left: 14px; padding: 7px 8px;
+    background: linear-gradient(#1b130a, #0b0805); border: 2px solid #8a6324; border-radius: 6px;
+    box-shadow: 0 0 0 1px #000, 0 8px 30px rgba(0,0,0,.7), inset 0 0 12px rgba(0,0,0,.9); z-index: 5; }
+  #dmd { display: block; width: min(400px, 27vw); height: auto; image-rendering: pixelated;
+    filter: drop-shadow(0 0 4px rgba(255,140,30,.55)); }
+  #level { position: absolute; right: 12px; bottom: -18px; font-size: 11px; letter-spacing: 2px; color: var(--gold); }
+
+  /* panneau des dieux */
+  #gods { position: fixed; left: 14px; top: calc(min(400px, 27vw) / 4 + 50px); display: flex; flex-direction: column; gap: 7px; z-index: 4; }
+  .god { width: 158px; display: grid; grid-template-columns: 34px 1fr; grid-template-rows: auto auto auto; column-gap: 8px;
+    padding: 6px 8px; border-radius: 8px; background: rgba(10,8,16,.62); border: 1px solid rgba(226,182,90,.22);
+    backdrop-filter: blur(3px); transition: background .4s, box-shadow .4s; }
+  .god img { grid-row: 1 / 4; width: 34px; height: 34px; align-self: center; opacity: .45; transition: opacity .4s, filter .4s; }
+  .gname { font-size: 12px; letter-spacing: 1.5px; color: #d8c79c; }
+  .what { font-size: 10px; color: #8f8670; font-style: italic; }
+  .bar { height: 4px; background: rgba(255,255,255,.08); border-radius: 2px; overflow: hidden; margin: 3px 0 2px; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--c); transition: width .3s; box-shadow: 0 0 6px var(--c); }
+  .god.done { background: rgba(40,30,10,.7); box-shadow: 0 0 14px -2px var(--c); border-color: var(--c); }
+  .god.done img { opacity: 1; filter: drop-shadow(0 0 6px var(--c)); }
+  .god.done .gname { color: var(--c); }
+
+  /* boutons */
+  #corner { position: fixed; top: 12px; right: 12px; display: flex; gap: 6px; z-index: 6; }
+  #corner button { width: 38px; height: 38px; border-radius: 8px; border: 1px solid rgba(226,182,90,.4); background: rgba(10,8,16,.6);
+    color: var(--gold2); font-size: 17px; cursor: pointer; }
+  #corner button:hover { background: rgba(60,40,10,.7); }
+  #corner button.off { opacity: .4; }
+  #help { position: fixed; right: 14px; bottom: 12px; font-size: 11.5px; line-height: 1.6; color: #a9997a; text-align: right; z-index: 4;
+    background: rgba(8,6,12,.5); padding: 8px 12px; border-radius: 8px; }
+  #help b { color: var(--gold2); font-weight: normal; }
+  #toast { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); padding: 8px 18px; border-radius: 20px;
+    background: rgba(10,8,16,.8); border: 1px solid var(--gold); color: var(--gold2); opacity: 0; transition: opacity .3s; z-index: 9; }
+  #toast.show { opacity: 1; }
+
+  /* écrans */
+  .screen { position: fixed; inset: 0; display: flex; align-items: safe center; justify-content: center; z-index: 10;
+    background: radial-gradient(ellipse at center, rgba(20,14,40,.55), rgba(4,3,8,.92)); }
+  .screen.hidden { display: none; }
+  .card { text-align: center; padding: 34px 48px; max-width: 720px; }
+  .card h1 { margin: 0 auto; width: max-content; padding: 0 .12em; font-size: clamp(50px, 8.5vw, 100px); letter-spacing: 10px; font-weight: bold;
+    background: linear-gradient(#fff6cf, #e2b04a 55%, #8a5a18); -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 0 22px rgba(255,180,60,.45)); }
+  .card .sub { font-style: italic; font-size: 22px; color: #e9d39a; margin: 4px 0 26px; }
+  .card .greek { letter-spacing: 8px; color: #8a7448; font-size: 14px; margin-bottom: 8px; }
+  .btn { font-family: inherit; font-size: 22px; letter-spacing: 4px; padding: 14px 44px; border-radius: 40px; cursor: pointer;
+    color: #1a1005; background: linear-gradient(#ffe7a0, #d39a35); border: 0; box-shadow: 0 0 30px rgba(255,180,60,.45); }
+  .btn:hover { filter: brightness(1.1); }
+  .btn.ghost { background: transparent; color: var(--gold2); border: 1px solid var(--gold); box-shadow: none; margin-left: 10px; }
+  .controls { display: grid; grid-template-columns: auto auto; gap: 6px 22px; margin: 28px auto 0; text-align: left; font-size: 14px; color: #bfb08c; width: max-content; }
+  .controls b { color: var(--gold2); font-weight: normal; }
+  #record { margin-top: 18px; color: var(--gold); letter-spacing: 2px; }
+  #nameEntry { margin: 18px auto 0; padding: 14px 18px; border: 1px solid var(--gold); border-radius: 14px; background: rgba(30,20,6,.55); width: max-content; }
+  #nameEntry.hidden { display: none; }
+  #nameEntry .neTitle { color: var(--gold2); letter-spacing: 2px; margin-bottom: 10px; }
+  #nameEntry input { font-family: inherit; font-size: 20px; padding: 8px 14px; width: 220px; border-radius: 10px; border: 1px solid var(--gold);
+    background: rgba(8,6,12,.8); color: #fff3cf; text-align: center; letter-spacing: 2px; outline: none; }
+  #nameEntry .neHint { font-size: 12px; color: #9d917a; margin-top: 8px; }
+  .btn.small { font-size: 16px; padding: 9px 22px; margin-left: 8px; }
+  #hof { margin: 20px auto 0; width: max-content; min-width: 420px; }
+  @media (min-width: 1250px) { #hof { position: fixed; right: 36px; top: 50%; transform: translateY(-50%); margin: 0; padding: 14px 18px 16px;
+    background: rgba(8,6,12,.6); border: 1px solid rgba(210,170,80,.3); border-radius: 14px; } }
+  #hof h3 { margin: 0 0 6px; font-weight: normal; letter-spacing: 5px; font-size: 15px; color: var(--gold); }
+  #hof table { border-collapse: collapse; width: 100%; font-size: 14px; color: #d8c89e; }
+  #hof td { padding: 3px 10px; text-align: left; border-bottom: 1px solid rgba(210,170,80,.12); white-space: nowrap; }
+  #hof td.r { color: #8a7448; text-align: right; } #hof td.s { text-align: right; color: var(--gold2); font-variant-numeric: tabular-nums; }
+  #hof td.g { color: #9d917a; font-size: 12px; } #hof td.d { color: #7d7262; font-size: 12px; }
+  #hof tr.me td { color: #fff3cf; background: rgba(255,200,90,.16); }
+  #hof tr.me td.s { color: #ffe9a8; }
+  @keyframes hofGlow { 0%,100% { background: rgba(255,200,90,.12); } 50% { background: rgba(255,200,90,.32); } }
+  #hof tr.me td { animation: hofGlow 1.6s ease-in-out infinite; }
+  .rules { margin-top: 18px; font-size: 13px; color: #9d917a; line-height: 1.6; }
+
+  /* tactile */
+  #touch { position: fixed; inset: 0; z-index: 3; display: none; }
+  body.touch #touch { display: block; }
+  body.touch #help, body.touch #gods { display: none; }
+  #plungeBtn { position: absolute; right: 18px; bottom: 90px; width: 74px; height: 74px; border-radius: 50%;
+    background: radial-gradient(#ff8a5a, #a8321f); border: 3px solid var(--gold); box-shadow: 0 0 20px rgba(255,120,60,.5);
+    color: #fff; font-size: 12px; display: flex; align-items: center; justify-content: center; letter-spacing: 1px; }
+  @media (max-width: 900px) { #gods { display: none; } #help { display: none; }
+    #dmdWrap { left: 50%; transform: translateX(-50%); top: 8px; } #dmd { width: min(420px, 62vw); } }
+  @media (max-height: 640px) { .god .what { display: none; } .god { padding: 3px 8px; } }
+  /* téléphone : afficheur sous les boutons du coin, titre qui tient dans l'écran et défile si besoin */
+  @media (max-width: 640px) { #dmdWrap { top: 58px; } .card { padding: 24px 14px; } .card .greek { letter-spacing: 4px; }
+    .card h1 { letter-spacing: 6px; } .controls { width: auto; max-width: 100%; gap: 6px 14px; font-size: 13px; grid-template-columns: minmax(0, 46%) minmax(0, 1fr); }
+    .card { max-width: 100vw; min-width: 0; } .card > * { max-width: 100%; }
+    #hof { min-width: 0; width: 100%; } #hof td { padding: 3px 5px; font-size: 13px; } }
+  .screen { overflow-y: auto; touch-action: pan-y; }
+  .tcontrols { display: none; }
+  body.touch .controls { display: none; }
+  body.touch .tcontrols { display: grid; }
+  body.touch:has(.screen:not(.hidden)) #plungeBtn { display: none; }
+  .lb { position: fixed; left: 0; right: 0; height: 0; background: #000; z-index: 5; pointer-events: none; transition: height 0.45s cubic-bezier(.2,.8,.2,1); }
+  #lbTop { top: 0; } #lbBot { bottom: 0; }
+  body.cine .lb { height: 9vh; }
+  #rescueHud { width: 158px; box-sizing: border-box; padding: 6px 10px; border-radius: 9px; background: rgba(10,8,20,0.72); border: 1px solid rgba(255,210,63,0.18);
+    display: flex; justify-content: space-between; align-items: center; font: 600 10px Georgia, serif; letter-spacing: 1.5px; color: #8a7a55; }
+  #rescueHud span { font-size: 15px; letter-spacing: 3px; color: #5a5040; }
+  #rescueHud.on { border-color: rgba(255,210,63,0.55); color: #ffd23f; box-shadow: 0 0 14px rgba(255,210,63,0.18) inset; }
+  #rescueHud.on span { color: #ffd23f; text-shadow: 0 0 8px #ffb020; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="lbTop" class="lb"></div><div id="lbBot" class="lb"></div>
+<div id="dmdWrap"><canvas id="dmd"></canvas><div id="level"></div></div>
+<div id="gods"></div>
+<div id="corner">
+  <button id="btnSound" title="Son (activer / couper)">🔊</button>
+  <button id="btnMusic" title="Musique">♪</button>
+  <button id="btnCam" title="Caméra">🎥</button>
+  <button id="btnFull" title="Plein écran">⛶</button>
+</div>
+<div id="help">
+  <b>Maj gauche / Q</b> flipper gauche · <b>Maj droite / M</b> flipper droit<br>
+  <b>Espace</b> (maintenir) lanceur · <b>X C V</b> secouer · <b>1 2 3</b> caméra · <b>P</b> pause · <b>F</b> i/s<br>
+  <b>Manette</b> : LB/LT RB/RT flippers · A lanceur · X B Y secouer · Menu pause
+</div>
+<div id="toast"></div>
+<div id="fps" style="display:none;position:fixed;right:12px;bottom:56px;z-index:9;font:600 12px monospace;color:#ffd23f;background:#000a;padding:3px 7px;border-radius:4px"></div>
+<div id="touch"><div id="plungeBtn">LANCER</div></div>
+
+<div id="title" class="screen">
+  <div class="card">
+    <div class="greek">ΟΙ ΘΕΟΙ ΤΟΥ ΟΛΥΜΠΟΥ</div>
+    <h1>OLYMPOS</h1>
+    <div class="sub" id="titleSub">Le flipper des dieux</div>
+    <button class="btn" id="playBtn">JOUER</button>
+    <div id="record"></div>
+    <div id="nameEntry" class="hidden">
+      <div class="neTitle" id="neTitle">Ton nom entre au Tableau d'honneur</div>
+      <input id="nameInput" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Ton nom">
+      <button class="btn small" id="nameBtn">GRAVER</button>
+      <div class="neHint">Entrée ou bouton A de la manette pour valider</div>
+    </div>
+    <div id="hof"></div>
+    <div class="controls">
+      <b>Maj gauche · Q · ←</b><span>flipper gauche</span>
+      <b>Maj droite · M · →</b><span>flipper droit</span>
+      <b>Espace (maintenir)</b><span>tirer le lanceur, relâcher pour lancer</span>
+      <b>X · C · V</b><span>secouer la table (gare au TILT)</span>
+      <b>1 · 2 · 3 · Tab</b><span>caméra dynamique / fixe / dessus</span>
+      <b>P · Échap</b><span>pause</span>
+    </div>
+    <div class="controls tcontrols">
+      <b>Moitié gauche de l'écran</b><span>flipper gauche</span>
+      <b>Moitié droite de l'écran</b><span>flipper droit</span>
+      <b>Bouton LANCER (maintenir)</b><span>tirer le lanceur, relâcher pour lancer</span>
+      <b>Bouton caméra (en haut)</b><span>changer de vue</span>
+      <b>Manette Bluetooth</b><span>gâchettes = flippers, A = lanceur</span>
+    </div>
+    <div class="rules">
+      Gagnez la faveur des sept dieux : bumpers de <span style="color:#ffd23f">Zeus</span>, rampes de <span style="color:#2fd5ff">Poséidon</span> et d'<span style="color:#5dffa8">Hermès</span>,
+      cibles d'<span style="color:#b8c8ff">Athéna</span> et d'<span style="color:#ff3b2f">Arès</span>, orbites d'<span style="color:#ff9a1f">Apollon</span>, portail d'<span style="color:#b45cff">Hadès</span>.<br>
+      3 faveurs ouvrent la <b>Titanomachie</b> (multiball) au portail d'Hadès ; les 7 mènent à l'<b>Ascension</b>.
+    </div>
+  </div>
+</div>
+
+<div id="pause" class="screen hidden">
+  <div class="card">
+    <h1 style="font-size:64px">PAUSE</h1>
+    <div class="sub">Les dieux attendent…</div>
+    <button class="btn" id="resumeBtn">REPRENDRE</button><button class="btn ghost" id="quitBtn">QUITTER</button>
+  </div>
+</div>
+<!--APP-->
+</body>
+</html>
