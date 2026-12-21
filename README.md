@@ -76,8 +76,19 @@ Sur écran tactile : moitié gauche ou droite de l'écran pour les flippers, bou
   qui doublaient le temps d'une image sur six.
 - Titres 3D : les 70 glyphes sont extrudés une fois au chargement puis assemblés (19 à 30 ms → 3 ms par titre neuf,
   0,2 ms pour un titre déjà vu, 48 gardés). `node tests/titres.mjs` vérifie qu'ils restent identiques à `TextGeometry`.
+- **Profil mobile** (écran tactile ; `?mobile` / `?pc` dans l'adresse pour forcer) : mesuré sur un Galaxy S10 (Adreno 640),
+  le MSAA du tampon (20 → 34 i/s), les 8 lumières ponctuelles (→ 44) et les ombres (→ 54) écrasaient la puce. Sur téléphone :
+  pas de MSAA ni d'ombres ni de cube de reflets, 2 lumières (Zeus, basse), le halo (bloom) est coupé avant de baisser la netteté
+  (résolution jamais sous 0,85), écran titre à 30 i/s, et si le téléphone ne tient plus 45 i/s même au plus bas (bridage par la
+  chaleur), le jeu passe en **mode 30 i/s régulier** plutôt que de sauter entre 11 et 40 (la physique à 1 kHz n'est pas touchée).
 - Sur un portable à deux cartes graphiques, Windows doit attribuer Chrome à la carte « hautes performances »
   (Paramètres → Système → Affichage → Graphiques) ; la touche F affiche la carte réellement utilisée.
+
+## Installer sur téléphone (application)
+Ouvrir https://christm45.github.io/olympos-pinball/ dans Chrome (Android) → menu ⋮ → **Installer l'application**
+(ou « Ajouter à l'écran d'accueil ») ; sur iPhone, Safari → Partager → **Sur l'écran d'accueil**.
+Le jeu s'ouvre alors en plein écran, sans barre d'adresse, et fonctionne hors ligne (`sw.js` garde une copie ; quand le réseau
+est là, c'est toujours la dernière version publiée qui se charge).
 
 ## Statues des dieux
 Les 7 statues (sculptées par le code au chargement) suivent la bille du regard, se tournent quand elle approche et réagissent quand elle passe vite devant elles.

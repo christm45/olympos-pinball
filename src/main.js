@@ -310,8 +310,14 @@ let fpsOn = false;
 // la boucle ne doit jamais s'arrêter : une erreur est journalisée (une fois par message), l'image suivante est quand même demandée
 const frameErrors = new Map();
 window.__frameErrors = frameErrors;
+let lastDraw = 0;
 function frame(now) {
   requestAnimationFrame(frame);
+  // mobile : 30 i/s régulières derrière l'écran titre (inutile d'y chauffer la puce) et quand le
+  // téléphone ne tient plus 60 (view.halfRate) ; le temps sauté est rattrapé par la physique (1 kHz)
+  view.throttled = view.mobile && (view.halfRate || game.state !== 'play');
+  if (view.throttled && now - lastDraw < 25) return;
+  lastDraw = now;
   try { frameBody(now); } catch (e) {
     const k = String(e && e.message);
     frameErrors.set(k, (frameErrors.get(k) || 0) + 1);
@@ -342,7 +348,7 @@ function frameBody(now) {
   view.update(paused ? 0 : dt * (0.35 + 0.65 * ts), false, paused ? 0 : dt);
   document.body.classList.toggle('cine', view.letterbox());
   if (++hudTick % 6 === 0) updateHud();
-  if (fpsOn && hudTick % 20 === 0) $('fps').textContent = `${Math.round(view.fps || 0)} i/s · qualité ${7 - (view.qualityLevel || 0)}/7 · ${gpuName()}`;
+  if (fpsOn && hudTick % 20 === 0) $('fps').textContent = `${Math.round(view.fps || 0)} i/s${view.halfRate ? ' (mode 30)' : ''} · qualité ${7 - (view.qualityLevel || 0)}/7${view.mobile ? ' · mobile' : ''} · ${gpuName()}`;
 }
 showTitle();
 // démarrage : fusion des objets immobiles, puis compilation des shaders en parallèle (la page reste

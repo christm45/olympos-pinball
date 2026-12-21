@@ -1,0 +1,16 @@
+{
+  "name": "OLYMPOS — le flipper des dieux",
+  "short_name": "OLYMPOS",
+  "description": "Flipper 3D sur l'Olympe : sept dieux, rampes, multibilles et Déluge divin.",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "portrait",
+  "background_color": "#04030a",
+  "theme_color": "#04030a",
+  "icons": [
+    { "src": "pwa/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "pwa/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

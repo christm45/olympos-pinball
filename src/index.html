@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>OLYMPOS — le flipper des dieux</title>
+<meta name="theme-color" content="#04030a">
+<link rel="icon" href="pwa/icon-192.png">
+<link rel="apple-touch-icon" href="pwa/icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <style>
   :root { --gold: #e2b65a; --gold2: #ffdf8f; --ink: #07060c; }
   * { box-sizing: border-box; }
@@ -180,5 +185,12 @@
   </div>
 </div>
 <!--APP-->
+<script>
+// installable en application (servi en http/https : GitHub Pages) ; ouvert d'un double-clic, rien ne change
+if (/^https?:$/.test(location.protocol)) {
+  const l = document.createElement('link'); l.rel = 'manifest'; l.href = 'manifest.webmanifest'; document.head.appendChild(l);
+  if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+</script>
 </body>
 </html>

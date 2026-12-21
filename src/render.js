@@ -103,6 +103,11 @@ export class View {
     this.t = 0;
     this.frame = 0;
     this.hq = localStorage.getItem('olympos.hq') !== '0';
+    // profil mobile (écran tactile ; ?mobile / ?pc pour forcer) : mesuré sur un Galaxy S10 (Adreno 640),
+    // le MSAA du tampon (20 → 34 i/s), les 8 lumières ponctuelles (→ 44) et les ombres (→ 54) écrasaient
+    // la puce ; ces trois réglages imposent de recompiler les shaders : ils sont donc choisis au démarrage
+    const qs = location.search;
+    this.mobile = /[?&]mobile\b/.test(qs) || (!/[?&]pc\b/.test(qs) && matchMedia('(pointer: coarse)').matches);
     this.camMode = Number(localStorage.getItem('olympos.cam') || 0);
     this.shake = new THREE.Vector3();
     this.shakeV = 0;
@@ -127,7 +132,7 @@ export class View {
     r.outputColorSpace = THREE.SRGBColorSpace;
     r.toneMapping = THREE.ACESFilmicToneMapping;
     r.toneMappingExposure = 0.9;
-    r.shadowMap.enabled = true;
+    r.shadowMap.enabled = !this.mobile;
     r.shadowMap.type = THREE.PCFShadowMap;
     container.appendChild(r.domElement);
 
@@ -144,7 +149,7 @@ export class View {
     this.table.rotation.x = TILT;
     this.scene.add(this.table);
 
-    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: this.hq ? 4 : 0 });
+    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: this.hq && !this.mobile ? 4 : 0 });
     this.composer = new EffectComposer(r, rt);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.3, 0.32, 0.93);
@@ -190,7 +195,7 @@ export class View {
     this.balls = new Map();
 
     // reflets réels sur la bille (cube de reflets qui suit la bille)
-    if (this.hq) {
+    if (this.hq && !this.mobile) {
       this.cubeRT = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
       this.cubeCam = new THREE.CubeCamera(0.4, 500, this.cubeRT);
       this.scene.add(this.cubeCam);
@@ -205,8 +210,17 @@ export class View {
     this.ballGlow.scale.setScalar(6);
     this.table.add(this.ballGlow);
 
+    if (this.mobile) this.mobileLights();
     this.resize();
     window.addEventListener('resize', () => this.resize());
+  }
+
+  // profil mobile : seules la lumière de Zeus (haut) et la lumière basse (flippers) éclairent ;
+  // les autres restent dans la scène (le code continue de régler leur intensité) mais hors des shaders
+  mobileLights() {
+    const keep = new Set([this.lights.zeus, this.lights.low]);
+    this.scene.traverse((o) => { if (o.isPointLight && !keep.has(o)) o.visible = false; });
+    this.hemi.intensity *= 1.3;          // compense un peu l'éclairage coloré perdu
   }
 
   makeGlow() {
@@ -1330,7 +1344,9 @@ export class View {
 
   // ── qualité adaptative : vise 60 images/s ──
   perfTick(realDt) {
-    const P = this.perfS || (this.perfS = { acc: 0, n: 0, sAcc: 0, sN: 0, lvl: 0, minLvl: 0, cool: 4, good: 0, upAt: -99, maxPR: this.renderer.getPixelRatio() });
+    const P = this.perfS || (this.perfS = { acc: 0, n: 0, sAcc: 0, sN: 0, lvl: 0, minLvl: 0, cool: 4, good: 0, slow7: 0, upAt: -99, maxPR: this.renderer.getPixelRatio() });
+    // images volontairement espacées (30 i/s sur mobile) : rien à en conclure
+    if (this.throttled) { P.acc = 0; P.n = 0; P.sAcc = 0; P.sN = 0; return; }
     if (!(realDt > 0) || realDt > 0.5) return;
     P.acc += realDt; P.n++; P.cool -= realDt;
     // images isolées de plus de 50 ms (compilation, ramasse-miettes) : comptées dans l'affichage i/s,
@@ -1341,6 +1357,9 @@ export class View {
     const steady = P.n - P.sN > 0 ? (P.n - P.sN) / (P.acc - P.sAcc) : this.fps;
     P.acc = 0; P.n = 0; P.sAcc = 0; P.sN = 0;
     if (P.cool > 0) return;
+    // téléphone qui ne tient pas 45 i/s même au plus bas (souvent bridé par la chaleur) : 30 i/s régulières
+    // valent mieux qu'une image qui saute entre 11 et 40, et la puce chauffe deux fois moins
+    if (this.mobile && P.lvl >= 7 && steady < 45) { if (++P.slow7 >= 3) this.halfRate = true; } else P.slow7 = 0;
     if (steady < 54 && P.lvl < 7) {
       if (this.t - P.upAt < 5) P.minLvl = P.lvl + 1;     // la montée précédente était de trop
       P.lvl++; this.applyQuality(P.lvl); P.cool = 1.2; P.good = 0;
@@ -1351,7 +1370,13 @@ export class View {
   applyQuality(l) {
     const P = this.perfS, m = P.maxPR;
     this.cubeOff = l >= 1;
-    const pr = [m, m, Math.min(m, 1.25), Math.min(m, 1.1), Math.min(m, 1), Math.min(m, 1), 0.85, 0.7][l];
+    let pr = [m, m, Math.min(m, 1.25), Math.min(m, 1.1), Math.min(m, 1), Math.min(m, 1), 0.85, 0.7][l];
+    if (this.mobile) {
+      // téléphone (3 à 4 pixels par point) : le halo (bloom, ~10 passes plein écran) part avant la netteté,
+      // et la résolution ne descend pas sous 0,85 (à 0,7 l'image devenait une bouillie de pixels)
+      pr = [m, Math.min(m, 1.25), Math.min(m, 1.1), Math.min(m, 1), Math.min(m, 1), Math.min(m, 1), 0.9, 0.85][l];
+      this.bloom.enabled = l < 4;
+    }
     this.shadowEvery = l >= 5 ? 2 : 1;
     if (l < 5) this.renderer.shadowMap.autoUpdate = true;
     if (Math.abs(this.renderer.getPixelRatio() - pr) > 0.01) {
