@@ -91,9 +91,14 @@ export class Music {
   tick() {
     const c = this.c, s = this.s;
     if (!s.musicOn || s.muted) { this.next = Math.max(this.next, c.currentTime + 0.05); return; }
-    this.schedule(c.currentTime + 0.2);
+    // avance plus grande sur téléphone : une image lente ne fait plus arriver les notes en retard
+    this.schedule(c.currentTime + (s.mobile ? 0.6 : 0.3));
   }
   schedule(until) {
+    this.s.inMusic = true;
+    try { this.scheduleSteps(until); } finally { this.s.inMusic = false; }
+  }
+  scheduleSteps(until) {
     const c = this.c;
     while (this.next < until) {
       // les changements d'état tombent sur un début de mesure
@@ -105,7 +110,9 @@ export class Music {
       }
       const cfg = STATES[this.state] || STATES.play;
       const sp = 60 / cfg.bpm / 4;
-      this.play(cfg, this.next - c.currentTime, sp);
+      // pas déjà passé (fil principal bloqué) : sauté en silence, la mesure continue en rythme ;
+      // avant, toutes les notes en retard partaient ensemble (silence puis rafale : le son « figeait »)
+      if (this.next >= c.currentTime - 0.01) this.play(cfg, this.next - c.currentTime, sp);
       const sw = cfg.swing || 0;
       this.next += sp * (sw ? (this.pos % 2 ? 1 - sw : 1 + sw) : 1);
       if (++this.pos >= cfg.len) { this.pos = 0; this.bar++; }

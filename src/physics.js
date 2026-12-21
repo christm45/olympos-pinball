@@ -4,6 +4,7 @@ import { R, PFW } from './table.js';
 export const GRAVITY = 200;          // composante de la gravité le long du plateau incliné
 const RAMP_G = 640;                  // gravité « verticale » ressentie sur les rampes
 const RAMP_FRICTION = 30;
+const RAMP_MIN_V = 25;                // vitesse de roulement minimale une fois le sommet passé ou en redescente
 const MAX_SPEED = 610;
 const SUBSTEP = 1 / 1000;
 const FLIP_UP_SPEED = 40;            // rad/s (course complète ≈ 27 ms)
@@ -624,7 +625,12 @@ export class World {
     // accélération selon la pente dans le sens du mouvement
     r.v += (-RAMP_G * p.th * r.dir - RAMP_FRICTION) * h;
     if (r.v > 175) r.v = 175;
-    if (r.v < 0) { r.dir = -r.dir; r.v = -r.v; }
+    // une bille ne reste jamais sur une rampe : sommet passé, elle roule jusqu'à la sortie ; en redescente,
+    // jusqu'à l'entrée. Le frottement fixe compensait parfois juste la pente (ou le plat du sommet) et la
+    // bille restait en équilibre pour toujours (vu en partie sur téléphone). En montée, rien ne change.
+    if (r.top && r.dir > 0) { if (r.v < RAMP_MIN_V) r.v = RAMP_MIN_V; }
+    else if (r.v < 0) { r.dir = -r.dir; r.v = -r.v; }
+    if (r.dir < 0 && r.v < RAMP_MIN_V) r.v = RAMP_MIN_V;
     if (!r.top && p.h > 5.5) { r.top = true; }
     b.rollX += (b.x - p.x) * -1; b.rollY += (b.y - p.y) * -1;
     b.x = p.x; b.y = p.y; b.h = p.h;

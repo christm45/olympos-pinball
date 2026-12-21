@@ -81,6 +81,10 @@ Sur écran tactile : moitié gauche ou droite de l'écran pour les flippers, bou
   pas de MSAA ni d'ombres ni de cube de reflets, 2 lumières (Zeus, basse), le halo (bloom) est coupé avant de baisser la netteté
   (résolution jamais sous 0,85), écran titre à 30 i/s, et si le téléphone ne tient plus 45 i/s même au plus bas (bridage par la
   chaleur), le jeu passe en **mode 30 i/s régulier** plutôt que de sauter entre 11 et 40 (la physique à 1 kHz n'est pas touchée).
+- **Son sur téléphone** : la musique est programmée 0,6 s d'avance (0,3 s sur PC) et une note dont l'heure est passée
+  (fil principal bloqué) est sautée au lieu d'être jouée avec toutes les autres d'un coup (silence puis rafale : le son
+  « figeait ») ; tampon audio « balanced », réverbération 1,4 s, et au-delà de 40 voix les nouvelles notes de musique sont
+  sautées (les bruitages passent toujours).
 - Sur un portable à deux cartes graphiques, Windows doit attribuer Chrome à la carte « hautes performances »
   (Paramètres → Système → Affichage → Graphiques) ; la touche F affiche la carte réellement utilisée.
 

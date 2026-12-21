@@ -16,7 +16,12 @@ export class Sound {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
-    const c = (this.ctx = new AC());
+    // téléphone : tampon audio plus long (« balanced ») ; au plus court, le fil audio décrochait
+    // dès que le jeu chargeait la puce et le son se figeait par moments
+    const qs = location.search;
+    this.mobile = /[?&]mobile\b/.test(qs) || (!/[?&]pc\b/.test(qs) && typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);
+    const c = (this.ctx = new AC(this.mobile ? { latencyHint: 'balanced' } : undefined));
+    this.limitVoices(c, this.mobile ? 40 : 160);
     this.master = c.createGain();
     this.master.gain.value = this.muted ? 0 : 0.8;
     const comp = c.createDynamicsCompressor();
@@ -24,7 +29,7 @@ export class Sound {
     this.master.connect(comp).connect(c.destination);
     // réverbération (temple de marbre)
     this.verb = c.createConvolver();
-    this.verb.buffer = this.impulse(2.4);
+    this.verb.buffer = this.impulse(this.mobile ? 1.4 : 2.4);   // convolution plus légère sur téléphone
     this.verbGain = c.createGain(); this.verbGain.gain.value = 0.28;
     this.verb.connect(this.verbGain).connect(this.master);
     this.sfxBus = c.createGain(); this.sfxBus.gain.value = 0.9;
@@ -34,6 +39,26 @@ export class Sound {
     this.noiseBuf = this.makeNoise();
     this.startRoll();
     this.music = new Music(this);
+  }
+
+  // plafond de polyphonie : au-delà de `cap` voix actives, les nouvelles notes de MUSIQUE sont sautées
+  // (les bruitages du jeu passent toujours) ; protège le fil audio pendant les Déluges à 10 billes
+  limitVoices(c, cap) {
+    this.voices = 0; this.voiceCap = cap; this.inMusic = false;
+    const wrap = (make) => (...a) => {
+      const n = make(...a), start = n.start.bind(n), stop = n.stop.bind(n);
+      let skipped = false;
+      n.start = (...t) => {
+        if (this.inMusic && this.voices >= this.voiceCap) { skipped = true; return; }
+        this.voices++;
+        n.addEventListener('ended', () => { this.voices--; }, { once: true });
+        start(...t);
+      };
+      n.stop = (...t) => { if (!skipped) stop(...t); };
+      return n;
+    };
+    c.createOscillator = wrap(c.createOscillator.bind(c));
+    c.createBufferSource = wrap(c.createBufferSource.bind(c));
   }
 
   impulse(sec) {
