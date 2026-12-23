@@ -46,10 +46,34 @@ const OSTI = {
   attract: [0, null, 0, null, 7, null, 0, null, 0, null, 4, null, 7, null, 4, null],
 };
 
+// notes échantillonnées : place des arguments t (instant) et v (volume), durée totale, nombre de variantes
+const NOTES = {
+  aulos: { t: 1, v: 3, len: ([, , dur]) => dur + 0.2 }, flute: { t: 1, v: 3, len: ([, , dur]) => dur + 0.12 },
+  taiko: { t: 0, v: 1, len: () => 0.8, n: 2 }, snare: { t: 0, v: 1, len: () => 0.2, n: 3 }, tom: { t: 0, v: 2, len: () => 0.36 },
+  anvil: { t: 0, v: 1, len: () => 0.57 }, boom: { t: 0, v: 1, len: () => 0.96 }, spicc: { t: 1, v: 2, len: () => 0.21 },
+  shout: { t: 0, v: 2, len: () => 0.4 }, braam: { t: 1, v: 3, len: ([, , dur]) => dur * 1.4 + 0.06 }, timpani: { t: 0, len: () => 1.56 },
+  krotala: { t: 0, v: 1, len: () => 0.1, n: 3 }, lyre: { t: 1, v: 2, len: () => 0.96 }, bell: { t: 1, v: 2, len: () => 2.31 },
+  drone: { t: 1, v: 3, len: ([, , dur]) => dur + 0.56 }, choirPad: { t: 1, v: 3, len: ([, , dur]) => dur * 1.25 + 0.06 },
+  brass: { t: 1, v: 3, len: ([, , dur]) => dur + Math.min(0.3, dur * 0.6) + 0.06 },
+};
+
 export class Music {
   constructor(snd) {
     this.s = snd;
-    const c = (this.c = snd.ctx);
+    this.c = null;
+    this.state = 'attract'; this.want = 'attract';
+    this.gods = {}; this.level = 1;
+    this.energy = 0;
+    this.pos = 0; this.bar = 0; this.next = 0;
+    this.lament = 0;
+    this.hits = 0; this.late = 0; this.skipped = 0;
+    if (snd.bank) for (const n of Object.keys(NOTES)) this[n] = (...a) => this.sample(n, a);
+  }
+
+  // branchement sur la sortie audio (au premier geste du joueur)
+  connect(c) {
+    this.c = c;
+    const snd = this.s;
     // chaîne : compresseur (punch) → filtre global (sous terre, ralenti) → bus musique
     this.comp = c.createDynamicsCompressor();
     this.comp.threshold.value = -20; this.comp.ratio.value = 3.5; this.comp.attack.value = 0.004; this.comp.release.value = 0.18;
@@ -58,25 +82,77 @@ export class Music {
     this.out.connect(this.comp).connect(this.filter).connect(snd.musicBus);
     this.wet = c.createGain(); this.wet.gain.value = 0.3;
     this.out.connect(this.wet).connect(snd.verb);
-    this.state = 'attract'; this.want = 'attract';
-    this.gods = {}; this.level = 1;
-    this.energy = 0;
-    this.pos = 0; this.bar = 0;
     this.next = c.currentTime + 0.2;
-    this.lament = 0;
     this.timer = setInterval(() => this.tick(), 50);
+  }
+
+  // ── notes échantillonnées ──
+  // même partition, mêmes instruments : chaque note différente est synthétisée une fois hors ligne puis rejouée.
+  // volume : arrondi à la puissance de deux (l'écart est rattrapé par un gain), pour ne pas multiplier les échantillons
+  sample(name, a) {
+    const N = NOTES[name], raw = Music.prototype[name], bank = this.s.bank;
+    if (!bank.ok) { if (!this.collect) raw.apply(this, a); return; }
+    const args = a.slice(), t = args[N.t];
+    args[N.t] = 0;
+    let gain = 1;
+    if (N.v !== undefined) { const q = Math.pow(2, Math.round(Math.log2(Math.max(1e-4, a[N.v])))); gain = a[N.v] / q; args[N.v] = q; }
+    if (name === 'spicc') args[3] = Math.round((args[3] ?? 1) * 5) / 5;
+    const keyOf = (v) => `${name}|${args.map((x) => (Array.isArray(x) ? x.map((y) => y.toFixed(1)).join('+') : typeof x === 'number' ? +x.toFixed(3) : x)).join('|')}|${v}`;
+    const build = (off) => {
+      const c = this.c, out = this.out;
+      this.c = off; this.out = off.destination;
+      try { raw.apply(this, args); } finally { this.c = c; this.out = out; }
+    };
+    if (this.collect) { for (let v = 0; v < (N.n || 1); v++) bank.want(keyOf(v), N.len(args), 1, build); return; }
+    const c = this.c, at = c.currentTime + t, key = keyOf(Math.floor(Math.random() * (N.n || 1)));
+    const start = (b) => {
+      const s = c.createBufferSource(); s.buffer = b;
+      if (Math.abs(gain - 1) < 0.01) s.connect(this.out); else { const g = c.createGain(); g.gain.value = gain; s.connect(g).connect(this.out); }
+      this.s.inMusic = true;
+      try { s.start(at); } finally { this.s.inMusic = false; }
+      this.hits++;
+    };
+    const b = bank.get(key);
+    if (b) start(b);
+    // pas encore prête : rendue en priorité ; l'avance de l'ordonnanceur laisse largement le temps
+    else bank.want(key, N.len(args), 1, build, true, (r) => { if (at > c.currentTime + 0.003) start(r); else this.late++; });
+  }
+
+  // parcourt la partition sans la jouer, pour préparer ses notes en tâche de fond
+  warm(states = ['attract', 'play', 'battle', 'ascension'], level = 1) {
+    if (!this.s.bank) return;
+    const keep = {}; for (const k of ['state', 'want', 'gods', 'level', 'energy', 'pos', 'bar', 'lament']) keep[k] = this[k];
+    this.collect = true;
+    try {
+      this.level = level; this.lament = 0;
+      const all = { zeus: 1, poseidon: 1, athena: 1, ares: 1, apollon: 1, hermes: 1, hades: 1 };
+      for (const st of states) {
+        const cfg = STATES[st], sp = 60 / cfg.bpm / 4;
+        this.state = this.want = st;
+        for (const [gods, E] of [[{}, 0.1], [{}, 0.6], [all, 1]]) for (this.bar = 0; this.bar < 8; this.bar++) for (this.pos = 0; this.pos < cfg.len; this.pos++) {
+          this.gods = gods; this.energy = E; this.play(cfg, 0, sp);
+        }
+        if (st !== 'attract') this.transition(st === 'play' ? 'attract' : 'play', st, 0);
+      }
+    } finally { this.collect = false; Object.assign(this, keep); }
   }
 
   // ── état fourni par le jeu à chaque image ──
   update(o) {
+    if (!this.c) return;
     this.want = o.state;
     this.gods = o.gods || {};
-    this.level = o.level || 1;
-    const now = this.c.currentTime;
-    const under = o.state === 'underworld';
-    const cut = o.slow ? 700 : under ? 1100 : 18000;
-    this.filter.frequency.setTargetAtTime(cut, now, o.slow ? 0.05 : 0.4);
-    this.wet.gain.setTargetAtTime(under || o.slow ? 0.85 : 0.3, now, 0.3);
+    if ((o.level || 1) !== this.level) { this.level = o.level || 1; if (this.level <= 5) this.warm(['play', 'battle'], this.level); }
+    // timbre : assourdi sous terre et pendant un ralenti, sans toucher au tempo. Consigne envoyée seulement
+    // quand elle change (60 automations par seconde s'empilaient dans le fil audio)
+    const mood = o.slow ? 'slow' : o.under || o.state === 'underworld' ? 'under' : 'clair';
+    if (mood !== this.mood) {
+      this.mood = mood;
+      const now = this.c.currentTime;
+      const [cut, wet, tc] = { slow: [2600, 0.5, 0.12], under: [1800, 0.7, 0.25], clair: [18000, 0.3, 0.2] }[mood];
+      for (const [p, v] of [[this.filter.frequency, cut], [this.wet.gain, wet]]) { p.cancelScheduledValues(now); p.setTargetAtTime(v, now, tc); }
+    }
+    this.tick();     // l'image fait aussi avancer la partition : elle ne dépend plus du seul minuteur
   }
   excite(x) { this.energy = Math.min(1, this.energy + x); }
   drain() { this.lament = 1; }
@@ -91,8 +167,8 @@ export class Music {
   tick() {
     const c = this.c, s = this.s;
     if (!s.musicOn || s.muted) { this.next = Math.max(this.next, c.currentTime + 0.05); return; }
-    // avance plus grande sur téléphone : une image lente ne fait plus arriver les notes en retard
-    this.schedule(c.currentTime + (s.mobile ? 0.6 : 0.3));
+    // avance : une image lente (ou plusieurs) ne fait plus arriver les notes en retard
+    if (c.state === undefined || c.state === 'running') this.schedule(c.currentTime + (s.mobile ? 0.8 : 0.6));
   }
   schedule(until) {
     this.s.inMusic = true;
@@ -112,7 +188,7 @@ export class Music {
       const sp = 60 / cfg.bpm / 4;
       // pas déjà passé (fil principal bloqué) : sauté en silence, la mesure continue en rythme ;
       // avant, toutes les notes en retard partaient ensemble (silence puis rafale : le son « figeait »)
-      if (this.next >= c.currentTime - 0.01) this.play(cfg, this.next - c.currentTime, sp);
+      if (this.next >= c.currentTime - 0.01) this.play(cfg, this.next - c.currentTime, sp); else this.skipped++;
       const sw = cfg.swing || 0;
       this.next += sp * (sw ? (this.pos % 2 ? 1 - sw : 1 + sw) : 1);
       if (++this.pos >= cfg.len) { this.pos = 0; this.bar++; }

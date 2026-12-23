@@ -45,16 +45,19 @@ for (const g of GODS) {
   godEls[g.id] = el;
 }
 { const rs = document.createElement('div'); rs.id = 'rescueHud'; $('gods').appendChild(rs); }
+// le DOM n'est touché que si une valeur change (chaque écriture relance style et mise en page)
+const hudLast = {};
+const changed = (k, v) => hudLast[k] !== v && ((hudLast[k] = v), true);
 function updateHud() {
   for (const g of GODS) {
     const el = godEls[g.id];
-    const p = Math.min(1, game.godProg[g.id] / g.goal);
-    el.querySelector('i').style.width = (p * 100).toFixed(0) + '%';
-    el.classList.toggle('done', game.godDone[g.id]);
+    const p = (Math.min(1, game.godProg[g.id] / g.goal) * 100).toFixed(0) + '%';
+    if (changed('p' + g.id, p)) el.querySelector('i').style.width = p;
+    if (changed('d' + g.id, !!game.godDone[g.id])) el.classList.toggle('done', !!game.godDone[g.id]);
   }
-  $('level').textContent = game.level > 1 ? `NIVEAU ${game.level}` : '';
-  const rs = $('rescueHud');
-  if (rs) { const n = game.state === 'play' ? game.rescues || 0 : 0; rs.innerHTML = `<b>SAUVETAGE DIVIN</b><span>${'✦'.repeat(n) || '—'}</span>`; rs.classList.toggle('on', n > 0); }
+  if (changed('level', game.level)) $('level').textContent = game.level > 1 ? `NIVEAU ${game.level}` : '';
+  const n = game.state === 'play' ? game.rescues || 0 : 0, rs = $('rescueHud');
+  if (rs && changed('rescues', n)) { rs.innerHTML = `<b>SAUVETAGE DIVIN</b><span>${'✦'.repeat(n) || '—'}</span>`; rs.classList.toggle('on', n > 0); }
 }
 
 // ───────────────────────── afficheur au repos ─────────────────────────
@@ -311,6 +314,7 @@ let fpsOn = false;
 const frameErrors = new Map();
 window.__frameErrors = frameErrors;
 let lastDraw = 0;
+let underT = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   // mobile : 30 i/s régulières derrière l'écran titre (inutile d'y chauffer la puce) et quand le
@@ -339,14 +343,16 @@ function frameBody(now) {
   for (const b of world.balls) { if (b.state === 'play' && b.speed > sp) sp = b.speed; if (b.state === 'ramp') { ramp = true; sp = Math.max(sp, b.ramp.v); } }
   sound.setRoll(paused ? 0 : sp, ramp);
   if (sound.music) {
-    const under = world.balls.some((b) => b.state === 'tunnel' || b.state === 'held');
-    const mstate = game.state !== 'play' ? 'attract' : game.mbActive ? (game.ascension ? 'ascension' : 'battle') : under ? 'underworld' : 'play';
-    sound.music.update({ state: mstate, gods: game.godDone, level: game.level, slow: !!view.slow });
+    // tunnel, cage, gouffre : la musique passe « sous terre » par le timbre ; le vrai morceau des Enfers ne vient
+    // que si la bille y reste (avant : une mesure lente de 4 s à chaque passage, le rythme semblait se casser)
+    underT = !paused && world.balls.length && world.balls.every((b) => b.state === 'tunnel' || b.state === 'held') ? underT + dt : 0;
+    const mstate = game.state !== 'play' ? 'attract' : game.mbActive ? (game.ascension ? 'ascension' : 'battle') : underT > 3 ? 'underworld' : 'play';
+    sound.music.update({ state: mstate, under: underT > 0.15, gods: game.godDone, level: game.level, slow: !!view.slow });
   }
   dmd.update(dt, idle);
   view.rawDt = paused ? 0 : raw;
   view.update(paused ? 0 : dt * (0.35 + 0.65 * ts), false, paused ? 0 : dt);
-  document.body.classList.toggle('cine', view.letterbox());
+  { const cine = view.letterbox(); if (changed('cine', cine)) document.body.classList.toggle('cine', cine); }
   if (++hudTick % 6 === 0) updateHud();
   if (fpsOn && hudTick % 20 === 0) $('fps').textContent = `${Math.round(view.fps || 0)} i/s${view.halfRate ? ' (mode 30)' : ''} · qualité ${7 - (view.qualityLevel || 0)}/7${view.mobile ? ' · mobile' : ''} · ${gpuName()}`;
 }
@@ -357,6 +363,8 @@ showTitle();
   await new Promise((r) => setTimeout(r, 30));
   try { if (!/nofusion/.test(location.search)) view.optimize(); } catch (e) { console.error('fusion', e); }
   try { await view.precompile(); } catch (e) { console.error('précompilation', e); }
+  view.uploadFx();
+  sound.warm();      // sons et notes préparés en tâche de fond pendant l'écran titre
   window.__bootMs = Math.round(performance.now());
   requestAnimationFrame(frame);
 })();

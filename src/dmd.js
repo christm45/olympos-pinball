@@ -1,5 +1,6 @@
 // Afficheur matriciel (DMD) 128×32 : texte rendu en basse résolution puis grille de points.
 const COLS = 128, ROWS = 32, DOT = 5;
+const LEVELS = [0.06, 0.25, 0.6, 1];
 
 export class DMD {
   constructor(canvas) {
@@ -69,25 +70,32 @@ export class DMD {
     this.blit(col);
   }
 
+  // seuls les points dont l'intensité a changé sont redessinés (l'afficheur est presque toujours immobile)
   blit(col) {
     const d = this.ctx.getImageData(0, 0, COLS, ROWS).data;
-    const o = this.img.data, W2 = COLS * DOT;
+    const o = this.img.data, W2 = COLS * DOT, prev = this.prev || (this.prev = new Uint8Array(COLS * ROWS).fill(255));
+    const ck = col[0] * 65536 + col[1] * 256 + col[2], all = ck !== this.ck;
+    this.ck = ck;
+    let y0 = ROWS, y1 = -1;
     for (let y = 0; y < ROWS; y++) {
       for (let x = 0; x < COLS; x++) {
         const v = d[(y * COLS + x) * 4] / 255;
-        const lvl = v > 0.7 ? 1 : v > 0.35 ? 0.6 : v > 0.12 ? 0.25 : 0.06;
+        const q = v > 0.7 ? 3 : v > 0.35 ? 2 : v > 0.12 ? 1 : 0;
+        const c = y * COLS + x;
+        if (!all && prev[c] === q) continue;
+        prev[c] = q; if (y < y0) y0 = y; y1 = y;
+        const lvl = LEVELS[q];
         for (let dy = 0; dy < DOT; dy++) {
           for (let dx = 0; dx < DOT; dx++) {
             const ex = dx - 2, ey = dy - 2;
-            const inDot = ex * ex + ey * ey <= 4.6;
+            const k = ex * ex + ey * ey <= 4.6 ? lvl : 0;
             const i = ((y * DOT + dy) * W2 + x * DOT + dx) * 4;
-            const k = inDot ? lvl : 0;
             o[i] = col[0] * k; o[i + 1] = col[1] * k; o[i + 2] = col[2] * k; o[i + 3] = 255;
           }
         }
       }
     }
-    this.octx.putImageData(this.img, 0, 0);
+    if (y1 >= 0) this.octx.putImageData(this.img, 0, 0, 0, y0 * DOT, W2, (y1 - y0 + 1) * DOT);
   }
 }
 

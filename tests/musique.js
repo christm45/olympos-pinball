@@ -7,7 +7,7 @@
   const total = plan.reduce((a, p) => a + p[2], 0) + 3;
   const off = new OfflineAudioContext(1, sr * total, sr);
   const AC = window.AudioContext; window.AudioContext = function () { return off; };
-  const s = new SoundC(); s.muted = false; s.musicOn = true;
+  const s = new SoundC(); s.bank = window.__banque || null; s.muted = false; s.musicOn = true;
   try { s.init(); } finally { window.AudioContext = AC; }
   window.__stage = 'init'; clearInterval(s.music.timer);
   const m = s.music; m.next = 0.05; let t0 = 0; const marks = [];

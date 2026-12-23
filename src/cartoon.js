@@ -107,7 +107,7 @@ export class CartoonFX {
   tex(word, color) {
     const k = word + color;
     if (!this.cache.has(k)) {
-      if (this.cache.size > 40) { const [k0, t0] = this.cache.entries().next().value; t0.dispose(); this.cache.delete(k0); }
+      if (this.cache.size > (this.view.mobile ? 40 : 64)) { const [k0, t0] = this.cache.entries().next().value; t0.dispose(); this.cache.delete(k0); }
       this.cache.set(k, burstCanvas(word, color, 1 + ((k.length * 7919 + word.charCodeAt(0) * 31) % 9973)));
     }
     return this.cache.get(k);

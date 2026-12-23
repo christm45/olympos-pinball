@@ -43,7 +43,7 @@ function snap(root) {
   return m;
 }
 
-export function batchStatic(view, { exclude = [], warm } = {}) {
+export function batchStatic(view, { exclude = [], warm, unveil = [] } = {}) {
   const t0 = performance.now();
   const scene = view.scene;
   // 1) animation d'essai : tout ce qui bouge ou clignote est une racine d'animation
@@ -61,7 +61,8 @@ export function batchStatic(view, { exclude = [], warm } = {}) {
   // 3) candidats regroupés par (racine, matériau, attributs, ombres)
   scene.updateMatrixWorld(true);
   const groups = new Map();
-  const visibleChain = (o) => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
+  const shown = new Set(unveil);
+  const visibleChain = (o) => { for (let p = o; p; p = p.parent) if (!p.visible && !shown.has(p)) return false; return true; };
   scene.traverse((o) => {
     if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || banned.has(o) || roots.has(o)) return;
     if (Array.isArray(o.material) || geos.has(o.geometry) || o.onBeforeRender !== NOOP || o.morphTargetInfluences) return;
@@ -115,7 +116,17 @@ export function batchStatic(view, { exclude = [], warm } = {}) {
     for (const o of G.list) o.parent.remove(o);
     removed += G.list.length; added++;
   }
-  const r = { avant: removed, apres: added, ms: Math.round(performance.now() - t0), racines: roots.size };
+  // 5) objets restés immobiles : leur matrice locale n'est plus recalculée à chaque image ; groupes vidés retirés
+  scene.updateMatrixWorld(true);
+  const empty = [];
+  let frozen = 0;
+  scene.traverse((o) => {
+    if (o === scene || roots.has(o) || banned.has(o) || o.isLight || o.isCamera || o.isBone) return;
+    if (!o.isMesh && !o.isSprite && !o.isPoints && !o.children.length) { empty.push(o); return; }
+    o.matrixAutoUpdate = false; frozen++;
+  });
+  for (const o of empty) if (o.parent) o.parent.remove(o);
+  const r = { figes: frozen, vides: empty.length, avant: removed, apres: added, ms: Math.round(performance.now() - t0), racines: roots.size };
   console.log('fusion statique', r);
   return r;
 }

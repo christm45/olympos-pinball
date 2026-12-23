@@ -28,7 +28,7 @@ function streamMaterial(color, speed = 3, alpha = 0.8) {
 
 // matériau spectral : contour lumineux (Fresnel), additif, compatible squelette
 function ghostMaterial(color) {
-  const m = new THREE.MeshStandardMaterial({ color: '#000000', emissive: C(color), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const m = new THREE.MeshStandardMaterial({ color: '#000000', emissive: C(color), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
   m.onBeforeCompile = (sh) => {
     sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', `
       float fr = pow(1.0 - abs(dot(normalize(normal), normalize(vViewPosition))), 2.2);

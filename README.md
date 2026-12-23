@@ -81,10 +81,12 @@ Sur écran tactile : moitié gauche ou droite de l'écran pour les flippers, bou
   pas de MSAA ni d'ombres ni de cube de reflets, 2 lumières (Zeus, basse), le halo (bloom) est coupé avant de baisser la netteté
   (résolution jamais sous 0,85), écran titre à 30 i/s, et si le téléphone ne tient plus 45 i/s même au plus bas (bridage par la
   chaleur), le jeu passe en **mode 30 i/s régulier** plutôt que de sauter entre 11 et 40 (la physique à 1 kHz n'est pas touchée).
-- **Son sur téléphone** : la musique est programmée 0,6 s d'avance (0,3 s sur PC) et une note dont l'heure est passée
-  (fil principal bloqué) est sautée au lieu d'être jouée avec toutes les autres d'un coup (silence puis rafale : le son
-  « figeait ») ; tampon audio « balanced », réverbération 1,4 s, et au-delà de 40 voix les nouvelles notes de musique sont
-  sautées (les bruitages passent toujours).
+- **Son pré-rendu** (`src/bank.js`) : chaque bruitage et chaque note est synthétisé une fois hors ligne pendant l'écran
+  titre, puis rejoué ; un bonus n'allume plus une centaine d'oscillateurs (charge du fil audio : 99 % → 16 % au pire).
+  Musique programmée 0,6 s d'avance (0,8 s sur téléphone), compresseurs séparés pour la musique et les bruitages ;
+  environ 100 Mo d'échantillons (67 Mo sur téléphone), synthèse en direct en secours.
+- **Rendu** : verres dessinés en une passe, accessoires des statues fusionnés, lueurs éteintes non dessinées
+  (environ 25 % de temps processeur en moins par image).
 - Sur un portable à deux cartes graphiques, Windows doit attribuer Chrome à la carte « hautes performances »
   (Paramètres → Système → Affichage → Graphiques) ; la touche F affiche la carte réellement utilisée.
 
@@ -151,6 +153,7 @@ node tests/sauvetage.mjs              # sauvetage divin : 7 dieux × 5 positions
 node tests/partie.mjs                 # parties complètes simulées
 node tests/deluge.mjs                 # portail du temple → Déluge divin (10 billes)
 node tests/helios.mjs                 # Char d'Hélios : départ, anneau du soleil, retour en jeu
+node tests/perf.mjs                   # fluidité et décrochages du son pendant les bonus (ESSAI=image|son, Q=?mobile)
 node tests/titres.mjs                 # titres 3D identiques à TextGeometry, sans NaN
 GPU=1 node tests/shot.mjs …           # captures sur la vraie carte graphique (GPU=intel : puce intégrée)
 node tests/shot.mjs <dossier> '<json>'  # captures dans Chrome headless
@@ -160,7 +163,7 @@ node tests/shot.mjs <dossier> '<json>'  # captures dans Chrome headless
 - `src/game.js` : règles et scores. `src/render.js` : scène Three.js. `src/art.js` : illustrations procédurales
 - `src/architecture.js` : temples (colonnes, frises, frontons), textures des rampes. `src/rescue.js` : sauvetage divin
 - `src/cartoon.js` : onomatopées, fumée, étoiles, squash & stretch. `src/gouffres.js` : gouffres, kickbacks, cage de Cronos
-- `src/audio.js` : sons synthétisés (WebAudio). `src/music.js` : musique adaptative. `src/dmd.js` : afficheur matriciel
+- `src/audio.js` : sons synthétisés (WebAudio). `src/bank.js` : échantillons pré-rendus. `src/music.js` : musique adaptative. `src/dmd.js` : afficheur matriciel
 - `src/gods3d.js` : statues (squelette, gestes). `src/anatomy.js` + `src/sculpt.js` : sculpture SDF, calculée dans `src/sculptWorker.js`
 - `src/sanctuaire.js` : ciel, nuages, îles et temples autour de la table. `src/creatures.js` : Pégase et les autres créatures
 - `src/batch.js` : fusion des objets immobiles

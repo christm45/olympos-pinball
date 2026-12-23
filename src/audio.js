@@ -1,8 +1,22 @@
 // Sons synthétisés (WebAudio) : aucun fichier externe.
 // Musique : partition adaptative (voir music.js).
 import { Music } from './music.js';
+import { Bank } from './bank.js';
 
 const NOTE = (m) => 440 * Math.pow(2, (m - 69) / 12);
+
+// bruitages dont la force dépend de la vitesse du choc, ou du dieu ; variantes des sons tirés au hasard
+const SPEED = new Set(['flipperHit', 'wall', 'rubber', 'click', 'whoosh']);
+const GODLY = new Set(['god', 'rescueAct', 'gift']);
+const VARIANTS = { wall: 3, lane: 3, bumper: 2, sling: 2, flipperUp: 2 };
+const GOD_IDS = ['zeus', 'poseidon', 'athena', 'ares', 'apollon', 'hermes', 'hades'];
+// sons préparés pendant l'écran titre
+const WARM = [
+  ...['flipperUp', 'flipperDown', 'flipperHit', 'wall', 'rubber', 'click', 'sling', 'drop', 'dropReset', 'standup', 'lane', 'skill', 'mult', 'rampUp', 'rampDown', 'rampFail', 'scoop', 'kick', 'helios', 'tunnel', 'disc', 'magnet', 'forge', 'hop', 'land', 'zap', 'tunnelOut', 'plungerPull', 'rescue', 'godCall', 'callEnd', 'divine', 'slowmo', 'impact', 'pillarUp', 'pillarDown', 'pillarHit', 'stone', 'portalIn', 'kickback', 'lock', 'whoosh', 'jackpot', 'superJackpot', 'multiball', 'extraBall', 'save', 'styx', 'drainSoft', 'drain', 'bonusTick', 'bonusTotal', 'warning', 'nudge', 'tilt', 'start', 'gameOver'].map((n) => [n, {}]),
+  ...['b1', 'b2', 'b3'].map((id) => ['bumper', { id }]), ['portalOut', { id: 'tartare' }], ['portalOut', { id: 'hermes' }],
+  ...[1, 2, 3, 4, 5].map((n) => ['combo', { n }]), ...[1, 2, 3, 4, 6, 8, 12].map((n) => ['spinner', { n }]), ...[0, 0.25, 0.5, 0.75, 1].map((power) => ['plunger', { power }]),
+  ...GOD_IDS.flatMap((god) => [['god', { god }], ['rescueAct', { god }], ['gift', { god }]]),
+];
 
 export class Sound {
   constructor() {
@@ -12,33 +26,62 @@ export class Sound {
     this.lastPlay = {};
   }
 
-  init() {
-    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
+  // banque d'échantillons et partition : prêtes avant le premier geste du joueur (aucun son n'est encore permis)
+  prepare() {
+    if (this.music) return;
     // téléphone : tampon audio plus long (« balanced ») ; au plus court, le fil audio décrochait
     // dès que le jeu chargeait la puce et le son se figeait par moments
     const qs = location.search;
     this.mobile = /[?&]mobile\b/.test(qs) || (!/[?&]pc\b/.test(qs) && typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);
-    const c = (this.ctx = new AC(this.mobile ? { latencyHint: 'balanced' } : undefined));
+    if (this.bank === undefined) {
+      this.bank = new Bank(this.mobile ? 32000 : 48000, (this.mobile ? 88 : 150) * 1048576);
+      if (!this.bank.ok) this.bank = null;
+    }
+    this.noiseBuf = this.makeNoise(this.bank ? this.bank.sr : 48000);
+    this.music = new Music(this);
+  }
+  // préparation en tâche de fond de tous les sons du jeu (pendant l'écran titre)
+  warm() {
+    this.prepare();
+    if (!this.bank) return;
+    for (const [n, o] of WARM) for (let v = 0; v < (VARIANTS[n] || 1); v++) this.wantSfx(n, { ...o, v });
+    this.music.warm();
+  }
+
+  init() {
+    if (this.ctx) { if (this.ctx.state !== 'running' && !document.hidden) this.ctx.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    this.prepare();
+    // ordinateur : 30 ms de tampon au lieu de 10 ; à 10 ms, le moindre retard du fil audio s'entendait
+    const c = (this.ctx = new AC({ latencyHint: this.mobile ? 'balanced' : 0.03 }));
     this.limitVoices(c, this.mobile ? 40 : 160);
     this.master = c.createGain();
     this.master.gain.value = this.muted ? 0 : 0.8;
-    const comp = c.createDynamicsCompressor();
-    comp.threshold.value = -14; comp.ratio.value = 4;
-    this.master.connect(comp).connect(c.destination);
+    // un compresseur pour la musique, un autre pour les bruitages : avec un seul, chaque coup de tonnerre
+    // écrasait la musique, qui « pompait » pendant les bonus ; un limiteur retient les crêtes de la somme
+    const comp = () => { const k = c.createDynamicsCompressor(); k.threshold.value = -14; k.ratio.value = 4; k.connect(this.master); return k; };
+    const compMusic = comp(), compSfx = comp();
+    const lim = c.createDynamicsCompressor();
+    lim.threshold.value = -2; lim.knee.value = 2; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
+    this.master.connect(lim).connect(c.destination);
     // réverbération (temple de marbre)
     this.verb = c.createConvolver();
     this.verb.buffer = this.impulse(this.mobile ? 1.4 : 2.4);   // convolution plus légère sur téléphone
     this.verbGain = c.createGain(); this.verbGain.gain.value = 0.28;
-    this.verb.connect(this.verbGain).connect(this.master);
+    this.verb.connect(this.verbGain).connect(compSfx);
     this.sfxBus = c.createGain(); this.sfxBus.gain.value = 0.9;
-    this.sfxBus.connect(this.master);
+    this.sfxBus.connect(compSfx);
     this.musicBus = c.createGain(); this.musicBus.gain.value = this.musicOn ? 0.32 : 0;
-    this.musicBus.connect(this.master); this.musicBus.connect(this.verb);
-    this.noiseBuf = this.makeNoise();
+    this.musicBus.connect(compMusic); this.musicBus.connect(this.verb);
+    // échantillons des bruitages : voie 0 = son direct, voie 1 = envoi vers la réverbération
+    this.sampleIn = c.createGain(); this.sampleIn.channelCount = 2; this.sampleIn.channelCountMode = 'explicit'; this.sampleIn.channelInterpretation = 'discrete';
+    const split = c.createChannelSplitter(2);
+    this.sampleIn.connect(split); split.connect(this.sfxBus, 0); split.connect(this.verb, 1);
     this.startRoll();
-    this.music = new Music(this);
+    this.music.connect(c);
+    // page cachée : l'horloge audio s'arrête avec le jeu (les minuteurs y sont ralentis, la musique hachait)
+    document.addEventListener('visibilitychange', () => { if (document.hidden) c.suspend(); else c.resume(); });
   }
 
   // plafond de polyphonie : au-delà de `cap` voix actives, les nouvelles notes de MUSIQUE sont sautées
@@ -50,7 +93,7 @@ export class Sound {
       let skipped = false;
       n.start = (...t) => {
         if (this.inMusic && this.voices >= this.voiceCap) { skipped = true; return; }
-        this.voices++;
+        if (++this.voices > (this.voicesMax || 0)) this.voicesMax = this.voices;
         n.addEventListener('ended', () => { this.voices--; }, { once: true });
         start(...t);
       };
@@ -71,9 +114,8 @@ export class Sound {
     return b;
   }
 
-  makeNoise() {
-    const c = this.ctx, n = c.sampleRate * 2;
-    const b = c.createBuffer(1, n, c.sampleRate);
+  makeNoise(sr) {
+    const n = sr * 2, b = new AudioBuffer({ length: n, numberOfChannels: 1, sampleRate: sr });
     const d = b.getChannelData(0);
     for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
     return b;
@@ -92,6 +134,7 @@ export class Sound {
 
   // ── briques ──
   tone({ f = 440, f2, type = 'sine', t = 0, dur = 0.2, vol = 0.3, attack = 0.003, bus, verb = 0 }) {
+    if (this.dry) { this.end = Math.max(this.end, t + dur + 0.06); return; }   // mesure de durée seulement
     const c = this.ctx; const now = c.currentTime + t;
     const o = c.createOscillator(); const g = c.createGain();
     o.type = type; o.frequency.setValueAtTime(f, now);
@@ -105,6 +148,7 @@ export class Sound {
   }
 
   noise({ t = 0, dur = 0.1, vol = 0.3, type = 'bandpass', f = 1000, f2, q = 1, verb = 0 }) {
+    if (this.dry) { this.end = Math.max(this.end, t + dur + 0.06); return; }   // mesure de durée seulement
     const c = this.ctx; const now = c.currentTime + t;
     const s = c.createBufferSource(); s.buffer = this.noiseBuf;
     s.playbackRate.value = 0.8 + Math.random() * 0.4;
@@ -120,6 +164,7 @@ export class Sound {
 
   // corde pincée (lyre)
   pluck(f, t = 0, vol = 0.18, bus) {
+    if (this.dry) { this.end = Math.max(this.end, t + 1.71); return; }   // mesure de durée seulement
     const c = this.ctx; const now = c.currentTime + t;
     const g = c.createGain();
     g.gain.setValueAtTime(0.0001, now);
@@ -157,8 +202,10 @@ export class Sound {
   }
   setRoll(speed, onRamp) {
     if (!this.ctx) return;
-    const v = Math.min(1, speed / 450);
-    const now = this.ctx.currentTime;
+    const v = Math.round(Math.min(1, speed / 450) * 40) / 40, now = this.ctx.currentTime;
+    // consigne envoyée seulement quand elle change, 20 fois par seconde au plus (avant : 120 automations/s)
+    if ((v === this.rollV && onRamp === this.rollR) || now - (this.rollT || 0) < 0.05) return;
+    this.rollV = v; this.rollR = onRamp; this.rollT = now;
     this.rollGain.gain.setTargetAtTime(v * (onRamp ? 0.55 : 0.35), now, 0.05);
     this.rollFilter.frequency.setTargetAtTime(onRamp ? 900 + v * 1500 : 180 + v * 600, now, 0.05);
   }
@@ -215,10 +262,59 @@ export class Sound {
     const minGap = { wall: 0.04, rubber: 0.04, click: 0.05, flipperHit: 0.05, spinner: 0.03 }[name] || 0.012;
     if (now - (this.lastPlay[name] || 0) < minGap) return;
     this.lastPlay[name] = now;
-    const s = o.speed ? Math.min(1, o.speed / 300) : 1;
     const ex = { bumper: 0.03, sling: 0.01, spinner: 0.01, rampDown: 0.15, combo: 0.2, jackpot: 0.5, superJackpot: 1, god: 0.4, multiball: 1, skill: 0.3, scoop: 0.1, magnet: 0.2 }[name];
     if (ex && this.music) this.music.excite(ex);
     if (name === 'drain' && this.music) this.music.drain();
+    // échantillon prêt : une seule source ; sinon synthèse en direct, et l'échantillon est préparé pour la suite
+    if (this.bank && this.bank.ok) {
+      const { key, gain, oo } = this.sfxKey(name, { ...o, v: Math.floor(Math.random() * (VARIANTS[name] || 1)) });
+      const b = this.bank.get(key);
+      if (b) {
+        const n = this.ctx.createBufferSource(); n.buffer = b;
+        if (gain === 1) n.connect(this.sampleIn); else { const g = this.ctx.createGain(); g.gain.value = gain; n.connect(g).connect(this.sampleIn); }
+        n.start();
+        return;
+      }
+      this.wantSfx(name, oo, true);
+    }
+    this.synth(name, o);
+  }
+
+  // clé d'un bruitage : seuls comptent les paramètres qui changent le son ; la force du choc est un simple gain
+  sfxKey(name, o) {
+    const oo = { v: o.v || 0 };
+    let gain = 1;
+    if (o.speed && SPEED.has(name)) gain = Math.max(0.02, Math.min(1, o.speed / 300));
+    if (name === 'bumper' || name === 'portalOut') oo.id = o.id;
+    if (o.god && GODLY.has(name)) oo.god = o.god;
+    if (name === 'spinner') oo.n = Math.min(o.n || 1, 12);
+    if (name === 'combo') oo.n = Math.min(o.n || 1, 5);
+    if (name === 'plunger') oo.power = Math.round((o.power || 0) * 4) / 4;
+    return { key: `s|${name}|${oo.id || ''}|${oo.god || ''}|${oo.n || ''}|${oo.power ?? ''}|${oo.v}`, gain, oo };
+  }
+  wantSfx(name, o, urgent) {
+    const { key, oo } = this.sfxKey(name, o);
+    if (this.bank.map.has(key) || this.bank.jobs.has(key)) return;
+    this.dry = true; this.end = 0;
+    try { this.synth(name, oo); } finally { this.dry = false; }
+    if (!this.end) return;
+    this.bank.want(key, this.end, 2, (off) => {
+      const keep = [this.ctx, this.sfxBus, this.verb];
+      const m = off.createChannelMerger(2), d = off.createGain(), w = off.createGain();
+      for (const g of [d, w]) { g.channelCount = 1; g.channelCountMode = 'explicit'; }
+      d.connect(m, 0, 0); w.connect(m, 0, 1); m.connect(off.destination);
+      this.ctx = off; this.sfxBus = d; this.verb = w;
+      try { this.synth(name, oo); } finally { [this.ctx, this.sfxBus, this.verb] = keep; }
+    }, urgent);
+  }
+  stats() {
+    const b = this.bank;
+    return { echantillons: b ? b.map.size : 0, Mo: b ? +(b.bytes / 1048576).toFixed(1) : 0, attente: b ? b.jobs.size : 0, echecs: b ? b.failed : 0, voixMax: this.voicesMax, notesRejouees: this.music && this.music.hits, notesEnRetard: this.music && this.music.late, pasSautes: this.music && this.music.skipped };
+  }
+
+  // recette de chaque bruitage (jouée dans le contexte courant : direct ou hors ligne)
+  synth(name, o = {}) {
+    const s = o.speed ? Math.min(1, o.speed / 300) : 1;
     switch (name) {
       case 'flipperUp':
         this.noise({ dur: 0.07, vol: 0.35, type: 'bandpass', f: 1600, q: 0.8 });
@@ -267,7 +363,7 @@ export class Sound {
         for (let k = 0; k < Math.min(o.n || 1, 12); k++) this.tone({ t: k * 0.045 * (1 + k * 0.08), f: 2400 - k * 60, type: 'square', dur: 0.02, vol: 0.06 });
         break;
       case 'lane':
-        this.pluck(NOTE(74 + Math.floor(Math.random() * 3) * 2), 0, 0.15);
+        this.pluck(NOTE(74 + (o.v ?? Math.floor(Math.random() * 3)) * 2), 0, 0.15);
         break;
       case 'skill':
         [62, 66, 69, 74, 78, 81].forEach((m, k) => this.pluck(NOTE(m), k * 0.07, 0.2));

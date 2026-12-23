@@ -70,6 +70,31 @@ function fitTexture(t, pts2d) {
   return t;
 }
 
+// éclair : tube à 5 faces le long de la ligne brisée. TubeGeometry échantillonnait une courbe lissée et ses
+// repères (6 fois plus de points) pour le même dessin, jusqu'à 28 fois par orage
+const BOLT_INDEX = new Map();
+const _bd = new THREE.Vector3(), _bn = new THREE.Vector3(), _bb = new THREE.Vector3();
+function boltGeometry(pts, radius) {
+  const n = pts.length, K = 5, pos = new Float32Array(n * K * 3);
+  _bd.subVectors(pts[n - 1], pts[0]).normalize();
+  _bn.set(Math.abs(_bd.y) < 0.9 ? 0 : 1, Math.abs(_bd.y) < 0.9 ? 1 : 0, 0).cross(_bd).normalize();
+  _bb.crossVectors(_bd, _bn);
+  for (let i = 0, k = 0; i < n; i++) for (let j = 0; j < K; j++) {
+    const a = (j / K) * Math.PI * 2, c = Math.cos(a) * radius, s = Math.sin(a) * radius, p = pts[i];
+    pos[k++] = p.x + _bn.x * c + _bb.x * s; pos[k++] = p.y + _bn.y * c + _bb.y * s; pos[k++] = p.z + _bn.z * c + _bb.z * s;
+  }
+  let idx = BOLT_INDEX.get(n);
+  if (!idx) {
+    idx = [];
+    for (let i = 0; i < n - 1; i++) for (let j = 0; j < K; j++) { const a = i * K + j, b = i * K + (j + 1) % K; idx.push(a, b, a + K, b, b + K, a + K); }
+    BOLT_INDEX.set(n, idx);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  return g;
+}
+
 const FinishShader = {
   uniforms: { tDiffuse: { value: null }, time: { value: 0 }, flash: { value: 0 }, sat: { value: 1 }, waveC: { value: new THREE.Vector2(0.5, 0.5) }, waveT: { value: 9 }, aspect: { value: 1.6 } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
@@ -936,7 +961,7 @@ export class View {
       if (i > 0 && i < n) { const j = from.distanceTo(to) * 0.07; p.x += (Math.random() - 0.5) * j; p.y += (Math.random() - 0.5) * j; p.z += (Math.random() - 0.5) * j; }
       pts.push(p);
     }
-    const geo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.05), 48, radius, 5, false);
+    const geo = boltGeometry(pts, radius);
     const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(4), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
     const m = new THREE.Mesh(geo, mat);
     (world ? this.scene : this.table).add(m);
@@ -959,7 +984,7 @@ export class View {
   }
 
   ring(x, y, color, size = 8, dur = 0.6, h = 0.12) {
-    const m = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(1.3), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    const m = new THREE.Mesh(this.ringGeo || (this.ringGeo = new THREE.RingGeometry(0.85, 1, 64).rotateX(-Math.PI / 2)), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(1.3), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));
     m.position.copy(v3(x, y, h));
     this.table.add(m);
     this.rings.push({ m, t: 0, dur, size });
@@ -979,7 +1004,7 @@ export class View {
   }
 
   floatIcon(god, big = false) {
-    const map = tex(iconCanvas(god, 256, '#ffffff'));
+    const icons = this.icons || (this.icons = {}), map = icons[god] || (icons[god] = tex(iconCanvas(god, 256, '#ffffff')));   // une par dieu, gardée
     const mat = new THREE.SpriteMaterial({ map, color: new THREE.Color(GOD[god].color).multiplyScalar(1.4), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
     const s = new THREE.Sprite(mat);
     s.position.copy(v3(23.5, 40, 4));
@@ -1424,12 +1449,48 @@ export class View {
       for (let i = 0; i < 600; i++) { try { this.update(0.1, true, 0.1); } catch { /* idem */ } }
       for (const [k, v] of Object.entries(prims)) if (k !== 't' && k !== 'frame' && k !== 'waveT') this[k] = v;
     };
-    const exclude = [...Object.values(this.gods.gods || {}).map((s) => s.root), this.beasts && this.beasts.root].filter(Boolean);
-    try { this.batched = batchStatic(this, { exclude, warm }); } catch (e) { console.warn('fusion', e); this.batched = { err: e.message }; }
+    const exclude = [this.beasts && this.beasts.root].filter(Boolean);
+    // statues : cachées tant qu'elles ne sont pas sculptées, mais leurs accessoires (armes, casques, socles) se
+    // fusionnent déjà, os par os
+    const unveil = Object.values(this.gods.gods || {}).map((s) => s.fig).filter(Boolean);
+    try { this.batched = batchStatic(this, { exclude, warm, unveil }); } catch (e) { console.warn('fusion', e); this.batched = { err: e.message }; }
     settle();
+    this.tuneMaterials();
     this.cine = null; this.slow = null; this.show = null; this.camPos = null; this.screenFlash = 0; this.desat = 0; this.shakeV = 0;
     this.onSound = snd;
     return this.batched;
+  }
+
+  // un matériau transparent ET double face est dessiné deux fois par three.js, qui le marque « à recompiler » à
+  // chaque passe : 1 ms de processeur par image à rechercher des programmes déjà connus. Une passe suffit ici.
+  tuneMaterials() {
+    this.scene.traverse((o) => { if (o.material) for (const m of [].concat(o.material)) if (m.transparent && m.side === THREE.DoubleSide) m.forceSinglePass = true; });
+    // un même matériau sur des objets instanciés et ordinaires change de programme à chaque alternance
+    const plain = new Set(), twin = new Map();
+    this.scene.traverse((o) => { if (o.isMesh && !o.isInstancedMesh) for (const m of [].concat(o.material)) plain.add(m); });
+    this.scene.traverse((o) => {
+      if (!o.isInstancedMesh || !plain.has(o.material)) return;
+      if (!twin.has(o.material)) twin.set(o.material, o.material.clone());
+      o.material = twin.get(o.material);
+    });
+  }
+
+  // halos et lueurs éteints (opacité nulle) : retirés du dessin par leur calque, sans toucher à `visible`
+  // que le jeu et les animations gèrent de leur côté
+  skipFaded() {
+    if (!this.fadeList || this.frame % 90 === 0) {
+      const L = (this.fadeList = []);
+      this.scene.traverse((o) => { if ((o.isMesh || o.isSprite) && !Array.isArray(o.material) && o.material.transparent && !o.material.isShaderMaterial) L.push(o); });
+    }
+    for (const o of this.fadeList) o.layers.mask = o.material.opacity > 0.004 ? 1 : 0;
+  }
+
+  // textures des effets envoyées à la carte graphique avant la partie (sinon au premier affichage, en plein bonus)
+  uploadFx() {
+    const list = [...Object.keys(GOD).map((g) => (this.icons || (this.icons = {}))[g] || (this.icons[g] = tex(iconCanvas(g, 256, '#ffffff')))), ...this.cartoon.cache.values(), this.cartoon.puffTex, this.cartoon.starTex];
+    let i = 0;
+    const next = () => { if (i < list.length) { this.renderer.initTexture(list[i++]); setTimeout(next, 8); } };
+    next();
   }
 
   // compilation parallèle de tous les shaders (KHR_parallel_shader_compile) avant la première image
@@ -1511,7 +1572,7 @@ export class View {
       seen.add(b.id);
       let m = this.balls.get(b.id);
       if (!m) {
-        m = new THREE.Mesh(new THREE.SphereGeometry(R, 48, 32), this.M.ball);
+        m = new THREE.Mesh(this.ballGeo || (this.ballGeo = new THREE.SphereGeometry(R, 48, 32)), this.M.ball);
         m.castShadow = true;
         // halo doré + étoile scintillante qui accompagnent la bille
         const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, color: new THREE.Color('#ffc84a'), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.5 }));
@@ -1551,7 +1612,7 @@ export class View {
         b.rollX = 0; b.rollY = 0;
       }
     }
-    for (const [id, m] of this.balls) if (!seen.has(id)) { this.table.remove(m); m.geometry.dispose(); this.balls.delete(id); }
+    for (const [id, m] of this.balls) if (!seen.has(id)) { this.table.remove(m); const bl = m.userData.bling; if (bl) { bl.halo.material.dispose(); bl.star.material.dispose(); } this.balls.delete(id); }
     this.rescueFx.update(dt, t);
     this.cartoon.update(dt, t);
     this.sanct.update(dt, t, this.camera);
@@ -1734,7 +1795,7 @@ export class View {
       const k = r.t / r.dur;
       r.m.scale.setScalar(0.5 + k * r.size);
       r.m.material.opacity = Math.max(0, 1 - k);
-      if (k >= 1) { this.table.remove(r.m); r.m.geometry.dispose(); r.m.material.dispose(); }
+      if (k >= 1) { this.table.remove(r.m); r.m.material.dispose(); }
     }
     this.rings = this.rings.filter((r) => r.t < r.dur);
     for (const f of this.floaters) {
@@ -1742,7 +1803,7 @@ export class View {
       const k = 1 - f.life / f.max;
       f.s.position.y = 4 + k * 22;
       f.s.material.opacity = Math.sin(Math.min(1, k * 1.2) * Math.PI);
-      if (f.life <= 0) { this.table.remove(f.s); f.s.material.map.dispose(); f.s.material.dispose(); }
+      if (f.life <= 0) { this.table.remove(f.s); f.s.material.dispose(); }
     }
     this.floaters = this.floaters.filter((f) => f.life > 0);
     this.updateParticles(dt);
@@ -1845,6 +1906,7 @@ export class View {
     this.finish.uniforms.waveT.value = this.waveT;
     this.finish.uniforms.aspect.value = this.camera.aspect;
     if (!noRender) {
+      this.skipFaded();
       this.updateReflections();
       if (this.shadowEvery > 1) { this.renderer.shadowMap.autoUpdate = false; if (this.frame % this.shadowEvery === 0) this.renderer.shadowMap.needsUpdate = true; }
       this.composer.render(dt);
@@ -1856,7 +1918,10 @@ export class View {
   // doublaient le temps de l'image une fois sur six, d'où une saccade régulière sur les machines modestes
   updateReflections() {
     if (!this.cubeCam || this.cubeOff) return;
-    const face = this.frame % 6;
+    // plusieurs billes : le cube n'en suit qu'une, une face toutes les deux images suffit
+    const slow = this.world.balls.length > 1;
+    if (slow && this.frame % 2) return;
+    const face = (slow ? this.frame >> 1 : this.frame) % 6;
     if (face === 0) {
       const b = this.world.balls.find((q) => q.state === 'play') || this.world.balls[0];
       const m = b && this.balls.get(b.id);
