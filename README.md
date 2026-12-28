@@ -172,3 +172,14 @@ node tests/shot.mjs <dossier> '<json>'  # captures dans Chrome headless
 ## Licence
 Jeu : [CC BY-NC 4.0](LICENSE), christm45. three.js (MIT) et la police Cinzel (SIL OFL 1.1) gardent leur licence :
 voir [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Trois tables (2026-12-28)
+
+Choix par les cartes de l'écran titre, ou par l'adresse : [Olympe](https://christm45.github.io/olympos-pinball/), [Turbo Mesa](https://christm45.github.io/olympos-pinball/?table=mesa), [Minuit au grenier](https://christm45.github.io/olympos-pinball/?table=grenier).
+
+- **Turbo Mesa** : flipper de course, univers original. Voitures sur les bords du plateau, et grand circuit hors table (looping, saut derrière le fronton, hélice, tunnel de néon).
+- **Minuit au grenier** : jouets, univers original. Au centre, un manège : il s'ouvre tous les trois tirs, la bille monte à bord, fait ses tours, puis est reposée vers un flipper.
+- **Films** (`src/tables/films.js`) : le plateau est figé pendant un film, puis le temps repart en douceur (« PRÊT ? ») avec 9 s de balle sauvée. La touche du lanceur abrège. Après une rampe : un film au plus toutes les 22 s, jamais en multibille.
+- Sur l'Olympe, les rampes suivies par la caméra passent au ralenti, et le temps s'arrête presque pendant le retour de la caméra (`View.garde()`).
+- Code : `src/tables/` (plans, règles `jeu.js`, thèmes, peintures, modèles, `course.js`, `manege.js`, `vue.js`, `sons.js`) ; `src/fxbatch.js` regroupe les effets en peu d'appels de dessin.
+- Bancs : `node tests/sim_tables.mjs [mesa|grenier]` (fuites, billes coincées), `partie_tables.mjs` (parties complètes), `duree_bille.mjs` (durée de vie et sorties d'une bille), `charge_fx.mjs` (tous les effets à la fois ; `Q=`, `FREIN=4`).

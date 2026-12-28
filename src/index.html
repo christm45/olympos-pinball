@@ -79,6 +79,7 @@
   #hof { margin: 20px auto 0; width: max-content; min-width: 420px; }
   @media (min-width: 1250px) { #hof { position: fixed; right: 36px; top: 50%; transform: translateY(-50%); margin: 0; padding: 14px 18px 16px;
     background: rgba(8,6,12,.6); border: 1px solid rgba(210,170,80,.3); border-radius: 14px; } }
+  #hof:empty { display: none; }
   #hof h3 { margin: 0 0 6px; font-weight: normal; letter-spacing: 5px; font-size: 15px; color: var(--gold); }
   #hof table { border-collapse: collapse; width: 100%; font-size: 14px; color: #d8c89e; }
   #hof td { padding: 3px 10px; text-align: left; border-bottom: 1px solid rgba(210,170,80,.12); white-space: nowrap; }
@@ -90,6 +91,15 @@
   #hof tr.me td { animation: hofGlow 1.6s ease-in-out infinite; }
   .rules { margin-top: 18px; font-size: 13px; color: #9d917a; line-height: 1.6; }
 
+  /* choix de la table */
+  #tables { display: flex; gap: 12px; justify-content: center; margin: 24px auto 0; flex-wrap: wrap; }
+  #tables a { width: 176px; padding: 12px 10px 11px; border-radius: 14px; text-decoration: none; color: #f6e8cc; border: 1px solid rgba(255,255,255,.18); background: var(--f); transition: transform .15s, box-shadow .15s; }
+  #tables a:hover, #tables a:focus-visible { transform: translateY(-3px); box-shadow: 0 8px 26px rgba(0,0,0,.5); outline: none; border-color: var(--c); }
+  #tables a.ici { border: 2px solid var(--c); padding: 11px 9px 10px; box-shadow: 0 0 20px -4px var(--c); }
+  #tables img { width: 42px; height: 42px; display: block; margin: 0 auto 5px; }
+  #tables b { display: block; font-size: 13px; letter-spacing: 1px; color: var(--c); } #tables span { font-size: 11.5px; opacity: .85; }
+  body.theme .card h1 { font-size: clamp(34px, 6.2vw, 78px); letter-spacing: 3px; width: auto; }
+  @media (max-width: 640px) { #tables { gap: 7px; flex-wrap: nowrap; } #tables a { width: 31%; padding: 8px 4px; } #tables a.ici { padding: 7px 3px; } #tables b { font-size: 11px; letter-spacing: 0; } #tables span { display: none; } }
   /* tactile */
   #touch { position: fixed; inset: 0; z-index: 3; display: none; }
   body.touch #touch { display: block; }
@@ -113,6 +123,8 @@
   .lb { position: fixed; left: 0; right: 0; height: 0; background: #000; z-index: 5; pointer-events: none; transition: height 0.45s cubic-bezier(.2,.8,.2,1); }
   #lbTop { top: 0; } #lbBot { bottom: 0; }
   body.cine .lb { height: 9vh; }
+  #gods, #help { transition: opacity 0.35s; }
+  body.cine #gods, body.cine #help { opacity: 0; }
   #rescueHud { width: 158px; box-sizing: border-box; padding: 6px 10px; border-radius: 9px; background: rgba(10,8,20,0.72); border: 1px solid rgba(255,210,63,0.18);
     display: flex; justify-content: space-between; align-items: center; font: 600 10px Georgia, serif; letter-spacing: 1.5px; color: #8a7a55; }
   #rescueHud span { font-size: 15px; letter-spacing: 3px; color: #5a5040; }
@@ -146,6 +158,7 @@
     <h1>OLYMPOS</h1>
     <div class="sub" id="titleSub">Le flipper des dieux</div>
     <button class="btn" id="playBtn">JOUER</button>
+    <div id="tables"></div>
     <div id="record"></div>
     <div id="nameEntry" class="hidden">
       <div class="neTitle" id="neTitle">Ton nom entre au Tableau d'honneur</div>

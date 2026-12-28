@@ -5,24 +5,36 @@ import { Game, fmt } from './game.js';
 import { Sound } from './audio.js';
 import { DMD } from './dmd.js';
 import { View } from './render.js';
-import { iconCanvas } from './art.js';
-import { loadScores, rankOf, addScore, lastName, rememberName } from './scores.js';
+import { iconCanvas, ICONES } from './art.js';
+import { loadScores, rankOf, addScore, lastName, rememberName, tableScores } from './scores.js';
+import { THEMES, activer } from './tables/themes.js';
+import { JeuTheme } from './tables/jeu.js';
+import { VueTheme } from './tables/vue.js';
+import { SonTheme } from './tables/sons.js';
+import { ICONES_TH } from './tables/peintures.js';
+import { habiller, choixTables } from './tables/accueil.js';
 
 const $ = (id) => document.getElementById(id);
-const table = buildTable();
+// table choisie par l'adresse (?table=mesa) ; sans rien, l'Olympe
+const tid = new URLSearchParams(location.search).get('table'), th = Object.hasOwn(THEMES, tid || '') ? THEMES[tid] : null;
+if (th) { activer(th); Object.assign(ICONES, ICONES_TH[th.id]); tableScores(th.id); habiller(th); }
+choixTables(th);
+const NOM = th ? th.titre : 'OLYMPOS', NB = th ? 6 : 7, FAVEUR = th ? 'quêtes' : 'faveurs';
+const table = th ? th.plan() : buildTable();
 const world = new World(table);
-const sound = new Sound();
+const sound = th ? new SonTheme(th) : new Sound();
 const dmd = new DMD($('dmd'));
 let view = null;
 let paused = false;
 
-const game = new Game(world, table, {
+const hooks = {
   sfx: (n, o) => { sound.play(n, o); padRumble(n); },
   fx: (n, o) => view && view.fx(n, o),
   dmd,
   onGameOver: (record) => setTimeout(() => endOfGame(record), 3500),
-});
-view = new View($('stage'), table, world, game);
+};
+const game = th ? new JeuTheme(world, table, hooks, th) : new Game(world, table, hooks);
+view = new (th ? VueTheme : View)($('stage'), table, world, game, th);
 view.onThunder = () => sound.play('zap');
 view.onSound = (n, o) => sound.play(n, o);
 window.__olympos = {
@@ -44,7 +56,7 @@ for (const g of GODS) {
   $('gods').appendChild(el);
   godEls[g.id] = el;
 }
-{ const rs = document.createElement('div'); rs.id = 'rescueHud'; $('gods').appendChild(rs); }
+if (!th) { const rs = document.createElement('div'); rs.id = 'rescueHud'; $('gods').appendChild(rs); }
 // le DOM n'est touché que si une valeur change (chaque écriture relance style et mise en page)
 const hudLast = {};
 const changed = (k, v) => hudLast[k] !== v && ((hudLast[k] = v), true);
@@ -73,14 +85,14 @@ function idle(c, t) {
     c.textAlign = 'left'; c.fillText(left, 3, 27);
     c.textAlign = 'right'; c.fillText(right, 125, 27);
     c.textAlign = 'center';
-    c.fillText(`${game.godsCompleted}/7`, 64, 27);
+    c.fillText(game.moment ? `${Math.ceil(game.moment.left)} s` : `${game.godsCompleted}/${NB}`, 64, 27);
     if (world.ballsInShooter().length && game.plungerPull > 0) {
       c.fillRect(30, 30, 68 * game.plungerPull, 2);
     }
   } else {
     const k = Math.floor(t / 2.5) % 4;
-    if (k === 0) { c.font = 'bold 21px Georgia, serif'; c.fillText('OLYMPOS', 64, 17); }
-    else if (k === 1) { c.font = 'bold 12px "Arial Narrow", Arial, sans-serif'; c.fillText('APPUYEZ SUR ENTRÉE', 64, 11); c.font = '10px "Arial Narrow", Arial'; c.fillText('POUR DÉFIER LES DIEUX', 64, 24); }
+    if (k === 0) { c.font = `bold ${NOM.length > 10 ? 12 : 21}px Georgia, serif`; c.fillText(NOM, 64, 17); }
+    else if (k === 1) { c.font = 'bold 12px "Arial Narrow", Arial, sans-serif'; c.fillText('APPUYEZ SUR ENTRÉE', 64, 11); c.font = '10px "Arial Narrow", Arial'; c.fillText(th ? th.accroche : 'POUR DÉFIER LES DIEUX', 64, 24); }
     else if (k === 2) { c.font = 'bold 11px "Arial Narrow", Arial, sans-serif'; c.fillText('RECORD', 64, 9); c.font = 'bold 15px "Arial Narrow", Arial'; c.fillText(fmt(game.high), 64, 23); }
     else { c.font = 'bold 11px "Arial Narrow", Arial, sans-serif'; c.fillText('DERNIER SCORE', 64, 9); c.font = 'bold 15px "Arial Narrow", Arial'; c.fillText(fmt(game.score), 64, 23); }
   }
@@ -91,7 +103,7 @@ function showTitle(sub, meId) {
   const top = loadScores()[0];
   if (top && top.score > game.high) game.high = top.score;
   $('title').classList.remove('hidden');
-  $('titleSub').textContent = sub || 'Le flipper des dieux';
+  $('titleSub').textContent = sub || (th ? th.sous : 'Le flipper des dieux');
   $('record').textContent = game.high ? `Record : ${fmt(game.high)}` : '';
   renderHof(meId);
 }
@@ -103,7 +115,7 @@ function renderHof(meId) {
   const day = (d) => (d ? d.split('-').reverse().join('/') : '');
   $('hof').innerHTML = `<h3>TABLEAU D'HONNEUR</h3><table>${list.map((s, i) => `<tr class="${s.id && s.id === meId ? 'me' : ''}">
     <td class="r">${i + 1}</td><td>${esc(s.name)}</td><td class="s">${fmt(s.score)}</td>
-    <td class="g">${s.asc ? 'Ascension' : s.gods != null ? `${s.gods}/7 faveurs` : ''}</td><td class="d">${day(s.date)}</td></tr>`).join('')}</table>`;
+    <td class="g">${s.asc ? (th ? 'Finale' : 'Ascension') : s.gods != null ? `${s.gods}/${NB} ${FAVEUR}` : ''}</td><td class="d">${day(s.date)}</td></tr>`).join('')}</table>`;
 }
 // fin de partie : si le score entre au tableau, on demande le nom du joueur
 let naming = null;
@@ -354,7 +366,7 @@ function frameBody(now) {
   view.update(paused ? 0 : dt * (0.35 + 0.65 * ts), false, paused ? 0 : dt);
   { const cine = view.letterbox(); if (changed('cine', cine)) document.body.classList.toggle('cine', cine); }
   if (++hudTick % 6 === 0) updateHud();
-  if (fpsOn && hudTick % 20 === 0) $('fps').textContent = `${Math.round(view.fps || 0)} i/s${view.halfRate ? ' (mode 30)' : ''} · qualité ${7 - (view.qualityLevel || 0)}/7${view.mobile ? ' · mobile' : ''} · ${gpuName()}`;
+  if (fpsOn && hudTick % 20 === 0) $('fps').textContent = `${Math.round(view.fps || 0)} i/s${view.halfRate ? ' (mode 30)' : ''} · netteté ${7 - (view.qualityLevel || 0)}/7 · détails ${4 - (view.detailLevel || 0)}/4${view.mobile ? ' · mobile' : ''} · ${gpuName()}`;
 }
 showTitle();
 // démarrage : fusion des objets immobiles, puis compilation des shaders en parallèle (la page reste

@@ -1,5 +1,8 @@
 // Tableau d'honneur : les 10 meilleures parties, gardées dans le navigateur (localStorage).
-const KEY = 'olympos.scores', MAX = 10;
+let KEY = 'olympos.scores', HIGH = 'olympos.high';
+const MAX = 10;
+// chaque table garde son propre tableau d'honneur
+export function tableScores(id) { KEY = `olympos.scores.${id}`; HIGH = `olympos.high.${id}`; }
 
 export function loadScores() {
   let list = [];
@@ -8,7 +11,7 @@ export function loadScores() {
   list = list.filter((s) => s && Number.isFinite(s.score));
   // reprise de l'ancien record unique
   if (!list.length) {
-    const high = Number(localStorage.getItem('olympos.high') || 0);
+    const high = Number(localStorage.getItem(HIGH) || 0);
     if (high > 0) list.push({ name: 'Ancien record', score: high, date: '', gods: null, asc: false });
   }
   return list.sort((a, b) => b.score - a.score).slice(0, MAX);

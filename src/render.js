@@ -20,11 +20,13 @@ import { buildToys } from './toys.js';
 import { buildGods } from './gods3d.js';
 import { Titles } from './titles.js';
 import { rampAt } from './physics.js';
+import { SpriteBatch, BoltBatch, RingBatch, PoolBatch, Governor } from './fxbatch.js';
 
 const CY = (L + Y_MIN) / 2;
 const TILT = 0.115;
 // cible montrée par chaque dieu quand il appelle (coordonnées de table)
 const CALL_TARGET = { zeus: [23.5, 78], poseidon: [12.5, 55.3], hermes: [34.5, 55.3], athena: [2.6, 36.5], ares: [23.5, 61], apollon: [2.7, 64], hades: [39.6, 41] };
+const HALO_C = new THREE.Color('#ffc84a'), STAR_C = new THREE.Color('#fff2c0');
 export const v3 = (x, y, h = 0) => new THREE.Vector3(x - W / 2, h, CY - y);
 
 // étoile à 4 branches (scintillement de la bille)
@@ -70,31 +72,6 @@ function fitTexture(t, pts2d) {
   return t;
 }
 
-// éclair : tube à 5 faces le long de la ligne brisée. TubeGeometry échantillonnait une courbe lissée et ses
-// repères (6 fois plus de points) pour le même dessin, jusqu'à 28 fois par orage
-const BOLT_INDEX = new Map();
-const _bd = new THREE.Vector3(), _bn = new THREE.Vector3(), _bb = new THREE.Vector3();
-function boltGeometry(pts, radius) {
-  const n = pts.length, K = 5, pos = new Float32Array(n * K * 3);
-  _bd.subVectors(pts[n - 1], pts[0]).normalize();
-  _bn.set(Math.abs(_bd.y) < 0.9 ? 0 : 1, Math.abs(_bd.y) < 0.9 ? 1 : 0, 0).cross(_bd).normalize();
-  _bb.crossVectors(_bd, _bn);
-  for (let i = 0, k = 0; i < n; i++) for (let j = 0; j < K; j++) {
-    const a = (j / K) * Math.PI * 2, c = Math.cos(a) * radius, s = Math.sin(a) * radius, p = pts[i];
-    pos[k++] = p.x + _bn.x * c + _bb.x * s; pos[k++] = p.y + _bn.y * c + _bb.y * s; pos[k++] = p.z + _bn.z * c + _bb.z * s;
-  }
-  let idx = BOLT_INDEX.get(n);
-  if (!idx) {
-    idx = [];
-    for (let i = 0; i < n - 1; i++) for (let j = 0; j < K; j++) { const a = i * K + j, b = i * K + (j + 1) % K; idx.push(a, b, a + K, b, b + K, a + K); }
-    BOLT_INDEX.set(n, idx);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setIndex(idx);
-  return g;
-}
-
 const FinishShader = {
   uniforms: { tDiffuse: { value: null }, time: { value: 0 }, flash: { value: 0 }, sat: { value: 1 }, waveC: { value: new THREE.Vector2(0.5, 0.5) }, waveT: { value: 9 }, aspect: { value: 1.6 } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
@@ -121,9 +98,10 @@ const FinishShader = {
     }`,
 };
 
+export { tex, starFlare, extrudeUp, fitTexture };
 export class View {
-  constructor(container, table, world, game) {
-    this.T = table; this.world = world; this.game = game;
+  constructor(container, table, world, game, theme = null) {
+    this.T = table; this.world = world; this.game = game; this.th = theme;
     this.v3 = v3; this.makeTex = tex;
     this.t = 0;
     this.frame = 0;
@@ -138,9 +116,7 @@ export class View {
     this.shakeV = 0;
     this.focusY = 30;
     this.flashes = [];
-    this.bolts = [];
     this.floaters = [];
-    this.rings = [];
     this.cine = null;
     this.show = null;
     this.slow = null;
@@ -184,40 +160,8 @@ export class View {
     this.composer.addPass(this.finish);
 
     this.glowTex = this.makeGlow();
-    this.buildMaterials();
-    this.buildLights();
-    this.buildPlayfield();
-    this.buildCabinet();
-    this.buildWalls();
-    this.buildBumpers();
-    this.buildSlings();
-    this.buildFlippers();
-    this.buildTargets();
-    this.buildRamps();
-    this.buildScoop();
-    this.buildSpinnerAndGates();
-    this.buildDisc();
-    this.buildInserts();
-    this.buildGI();
-    this.buildPlastics();
-    this.buildPlunger();
-    this.buildPillar();
-    this.buildParticles();
-    this.toys = buildToys(this);
-    this.gods = buildGods(this);
-    this.gods.onReact = () => this.onSound && this.onSound("whoosh");
-    this.titles = new Titles(this.camera, this.glowTex);
-    this.rescueFx = new RescueFX(this);
-    this.cartoon = new CartoonFX(this, v3);
-    this.gouffres = buildGouffres(this, v3, this.M);
-    this.sanct = buildSanctuary(this, v3, this.M);
-    this.beasts = buildCreatures(this, v3, this.sanct);
-    this.helios = buildHelios(this, v3, this.M);
-    this.hermesLoop = buildHermesLoop(this, v3, this.M);
-    { const r = this.sanct.react.bind(this.sanct); this.sanct.react = (god, k = 1) => { r(god, k); this.beasts.react(god, k); }; }
-    { const a = this.sanct.all.bind(this.sanct); this.sanct.all = (k = 1) => { a(k); this.beasts.swoop(); }; }
-    { const d = this.sanct.dim.bind(this.sanct); this.sanct.dim = () => { d(); this.beasts.roar(); }; }
     this.balls = new Map();
+    this.buildAll();
 
     // reflets réels sur la bille (cube de reflets qui suit la bille)
     if (this.hq && !this.mobile) {
@@ -239,6 +183,57 @@ export class View {
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
+
+  // tout le contenu de la table (les tables à thème redéfinissent cette méthode, voir tables/vue.js)
+  buildAll() {
+    this.buildMaterials();
+    this.buildLights();
+    this.buildPlayfield();
+    this.buildCabinet();
+    this.buildWalls();
+    this.buildBumpers();
+    this.buildSlings();
+    this.buildFlippers();
+    this.buildTargets();
+    this.buildRamps();
+    this.buildScoop();
+    this.buildSpinnerAndGates();
+    this.buildDisc();
+    this.buildInserts();
+    this.buildGI();
+    this.buildPlastics();
+    this.buildPlunger();
+    this.buildPillar();
+    this.buildParticles();
+    this.buildFx();
+    this.toys = buildToys(this);
+    this.gods = buildGods(this);
+    this.gods.onReact = () => this.onSound && this.onSound("whoosh");
+    this.titles = new Titles(this.camera, this.glowTex);
+    this.rescueFx = new RescueFX(this);
+    this.cartoon = new CartoonFX(this, v3);
+    this.gouffres = buildGouffres(this, v3, this.M);
+    this.sanct = buildSanctuary(this, v3, this.M);
+    this.beasts = buildCreatures(this, v3, this.sanct);
+    this.helios = buildHelios(this, v3, this.M);
+    this.hermesLoop = buildHermesLoop(this, v3, this.M);
+    { const r = this.sanct.react.bind(this.sanct); this.sanct.react = (god, k = 1) => { r(god, k); this.beasts.react(god, k); }; }
+    { const a = this.sanct.all.bind(this.sanct); this.sanct.all = (k = 1) => { a(k); this.beasts.swoop(); }; }
+    { const d = this.sanct.dim.bind(this.sanct); this.sanct.dim = () => { d(); this.beasts.roar(); }; }
+  }
+  // effets regroupés : un appel de dessin par famille (voir fxbatch.js)
+  buildFx() {
+    this.boltFx = new BoltBatch(72); this.scene.add(this.boltFx.mesh);
+    this.ringFx = new RingBatch(64); this.table.add(this.ringFx.mesh);
+    this.haloFx = new SpriteBatch(this.glowTex, 32); this.table.add(this.haloFx.mesh);
+    this.starFx = new SpriteBatch(starFlare(), 32); this.table.add(this.starFx.mesh);
+  }
+  // habillages que les tables à thème remplacent
+  rampTex(god) { const g = GOD[god]; return { floor: rampFloorTex(g.color, g.greek), wall: rampWallTex(g.color), sign: rampSignTex(god, g.name, g.greek, g.color) }; }
+  slingArt(s) { return s.side > 0 ? plasticCanvas('zeus', 'ΖΕΥΣ', '#ffd23f', 256, 256) : plasticCanvas('poseidon', 'ΠΟΣΕΙΔΩΝ', '#2fd5ff', 256, 256); }
+  wallStyle() { return null; }
+  solCanvas(S) { return playfieldCanvas(this.T, S); }
+  fronton() { return backboardCanvas(); }
 
   // profil mobile : seules la lumière de Zeus (haut) et la lumière basse (flippers) éclairent ;
   // les autres restent dans la scène (le code continue de régler leur intensité) mais hors des shaders
@@ -320,7 +315,7 @@ export class View {
 
   // ───────────────────────── plateau ─────────────────────────
   buildPlayfield() {
-    const cv = playfieldCanvas(this.T, this.hq ? 22 : 16);
+    const cv = this.solCanvas(this.hq ? 22 : 16);
     this.pfTex = tex(cv);
     this.pfTex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
     const g = new THREE.PlaneGeometry(W, L - Y_MIN);
@@ -334,7 +329,7 @@ export class View {
     under.position.copy(v3(W / 2, CY, -2.05));
     this.table.add(under);
     // sol du diorama derrière l'arche
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(W + 4, 26).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#141a33', roughness: 0.9 }));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(W + 4, 26).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: this.th ? this.th.vue.sol : '#141a33', roughness: 0.9 }));
     floor.position.copy(v3(W / 2, 118, -0.05));
     floor.receiveShadow = true;
     this.table.add(floor);
@@ -349,12 +344,12 @@ export class View {
       rail.position.copy(v3(x, yc, 1.5));
       rail.castShadow = true; rail.receiveShadow = true;
       T.add(rail);
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.6, len), M.gold);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.6, len), M.cap || M.gold);
       cap.position.copy(v3(x, yc, 4.8));
       T.add(cap);
       for (const y of side < 0 ? [4, 52, 100] : [4, 52]) this.column(x, y, 4.8, 0.7, 5.5);
     }
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(W + 12, 2.4, 3.5), M.gold);
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(W + 12, 2.4, 3.5), M.cap || M.gold);
     bar.position.copy(v3(W / 2, Y_MIN - 2.6, 4.2));
     T.add(bar);
     const front = new THREE.Mesh(new THREE.BoxGeometry(W + 12, 7, 4), M.wood);
@@ -366,7 +361,7 @@ export class View {
     T.add(apron);
     // fronton : ciel peint derrière le diorama
     const bw = W + 20, bh = bw / 2;
-    const bb = new THREE.Mesh(new THREE.PlaneGeometry(bw, bh), new THREE.MeshBasicMaterial({ map: tex(backboardCanvas()), color: new THREE.Color(1.1, 1.1, 1.1) }));
+    const bb = new THREE.Mesh(new THREE.PlaneGeometry(bw, bh), new THREE.MeshBasicMaterial({ map: tex(this.fronton()), color: new THREE.Color(1.1, 1.1, 1.1) }));
     bb.position.copy(v3(W / 2, 129, bh / 2 - 1));
     T.add(bb);
     const bbFrame = new THREE.Mesh(new THREE.BoxGeometry(bw + 2, bh + 2, 1.5), M.wood);
@@ -380,7 +375,7 @@ export class View {
     const g = new THREE.Group();
     const shaft = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.85, r, hgt, 16, 1), this.M.marble);
     shaft.position.y = hgt / 2;
-    const flute = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.88, r * 1.02, hgt * 0.98, 12, 1, true), new THREE.MeshStandardMaterial({ color: '#cfc6b2', roughness: 0.4, wireframe: true }));
+    const flute = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.88, r * 1.02, hgt * 0.98, 12, 1, true), this.fluteMat || (this.fluteMat = new THREE.MeshStandardMaterial({ color: '#cfc6b2', roughness: 0.4, wireframe: true })));
     flute.position.y = hgt / 2;
     const base = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.35, r * 1.45, 0.4, 16), this.M.marble);
     base.position.y = 0.2;
@@ -418,6 +413,7 @@ export class View {
       if (w.kind === 'marble' || w.kind === 'laneGuide') { th = 0.5; mat = M.marble; }
       if (w.kind === 'obsidian') { th = 0.5; mat = M.obsidian; }
       if (w.kind === 'rampWall') { th = 0.4; mat = this.godGlass(w.god); }
+      { const st = this.wallStyle(w); if (st) { th = st.th ?? th; mat = st.mat || mat; } }
       for (let i = 0; i < P.length - 1; i++) {
         const a = P[i], b = P[i + 1];
         const dx = b[0] - a[0], dy = b[1] - a[1];
@@ -434,7 +430,7 @@ export class View {
         box.castShadow = true; box.receiveShadow = true;
         this.table.add(box);
         if (w.kind === 'outer') {
-          const cap = new THREE.Mesh(new THREE.BoxGeometry(len + 0.25, 0.35, th + 0.2), M.gold);
+          const cap = new THREE.Mesh(new THREE.BoxGeometry(len + 0.25, 0.35, th + 0.2), M.cap || M.gold);
           cap.position.copy(v3(mx, my, h + 0.17)); cap.rotation.y = box.rotation.y;
           this.table.add(cap);
         }
@@ -501,12 +497,10 @@ export class View {
 
   // tache de lumière additive posée sur le plateau
   pool(x, y, size, color, h = 0.07) {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: this.glowTex, color: new THREE.Color(color).multiplyScalar(0.6), transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false }));
-    m.position.copy(v3(x, y, h));
-    m.renderOrder = 1;
-    this.table.add(m);
-    m.userData.base = new THREE.Color(color).multiplyScalar(0.6);
-    return m;
+    if (!this.pools) { this.pools = new PoolBatch(this.glowTex); this.table.add(this.pools.mesh); }
+    const c = new THREE.Color(color).multiplyScalar(0.6), p = this.pools.add(v3(x, y, h), size, c.clone());
+    p.userData.base = c;
+    return p;
   }
 
   // ───────────────────────── lance-pierres ─────────────────────────
@@ -519,7 +513,7 @@ export class View {
       body.castShadow = true; body.receiveShadow = true;
       this.table.add(body);
       const shr = shrinkTri(pts, 0.25);
-      const art = fitTexture(tex(plasticCanvas(s.side > 0 ? 'zeus' : 'poseidon', s.side > 0 ? 'ΖΕΥΣ' : 'ΠΟΣΕΙΔΩΝ', s.side > 0 ? '#ffd23f' : '#2fd5ff', 256, 256)), shr);
+      const art = fitTexture(tex(this.slingArt(s)), shr);
       const plastic = new THREE.Mesh(extrudeUp(shr, 0.15, 0), new THREE.MeshStandardMaterial({ map: art, emissive: '#ffffff', emissiveMap: art, emissiveIntensity: 0.3, transparent: true, opacity: 0.92, roughness: 0.15 }));
       plastic.position.y = 2.35;
       this.table.add(plastic);
@@ -648,9 +642,9 @@ export class View {
       for (let i = 0; i < pEnd; i++) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
       const strip = (pts, uv) => { const g = new THREE.BufferGeometry().setFromPoints(pts); g.setIndex(idx); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.computeVertexNormals(); return g; };
       const gc = new THREE.Color(GOD[rd.god].color);
-      const ft = rampFloorTex(GOD[rd.god].color, GOD[rd.god].greek);
+      const rtx = this.rampTex(rd.god), ft = rtx.floor;
       const floorMat = new THREE.MeshStandardMaterial({ map: ft, emissive: gc, emissiveMap: ft, emissiveIntensity: 0.12, transparent: true, roughness: 0.18, metalness: 0.05, side: THREE.DoubleSide, depthWrite: false, envMapIntensity: 0.5 });
-      const wt = rampWallTex(GOD[rd.god].color);
+      const wt = rtx.wall;
       const glass = new THREE.MeshStandardMaterial({ map: wt, emissive: gc, emissiveMap: wt, emissiveIntensity: 0.08, transparent: true, roughness: 0.1, metalness: 0.1, side: THREE.DoubleSide, depthWrite: false, envMapIntensity: 0.6 });
       const fm = new THREE.Mesh(strip(floor, uvF), floorMat);
       fm.castShadow = true;
@@ -668,7 +662,7 @@ export class View {
       // fronton d'entrée lumineux, sur deux colonnettes
       {
         const mx = (rd.mouth.x0 + rd.mouth.x1) / 2, my = rd.mouth.y0 + 0.6;
-        const signTex = rampSignTex(rd.god, GOD[rd.god].name, GOD[rd.god].greek, GOD[rd.god].color);
+        const signTex = rtx.sign;
         const sm = new THREE.MeshStandardMaterial({ map: signTex, emissive: '#ffffff', emissiveMap: signTex, emissiveIntensity: 0.55, transparent: true, alphaTest: 0.1, roughness: 0.4, side: THREE.DoubleSide });
         const sign = new THREE.Mesh(new THREE.PlaneGeometry(5.4, 2.7), sm);
         sign.position.copy(v3(mx, my, 6.2)); sign.rotation.x = -0.25;
@@ -953,19 +947,8 @@ export class View {
 
   // ───────────────────────── éclairs, ondes ─────────────────────────
   bolt(from, to, color = '#cfe0ff', life = 0.25, radius = 0.1, world = false) {
-    const pts = [];
-    const n = 12;
-    for (let i = 0; i <= n; i++) {
-      const t = i / n;
-      const p = from.clone().lerp(to, t);
-      if (i > 0 && i < n) { const j = from.distanceTo(to) * 0.07; p.x += (Math.random() - 0.5) * j; p.y += (Math.random() - 0.5) * j; p.z += (Math.random() - 0.5) * j; }
-      pts.push(p);
-    }
-    const geo = boltGeometry(pts, radius);
-    const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(4), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
-    const m = new THREE.Mesh(geo, mat);
-    (world ? this.scene : this.table).add(m);
-    this.bolts.push({ m, life, max: life, parent: world ? this.scene : this.table });
+    if (!world) this.table.updateWorldMatrix(true, false);
+    this.boltFx.add(from, to, color, life, radius, world ? null : this.table.matrixWorld);
   }
 
   storm(count = 6, color = '#dfe8ff') {
@@ -983,12 +966,7 @@ export class View {
     }
   }
 
-  ring(x, y, color, size = 8, dur = 0.6, h = 0.12) {
-    const m = new THREE.Mesh(this.ringGeo || (this.ringGeo = new THREE.RingGeometry(0.85, 1, 64).rotateX(-Math.PI / 2)), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(1.3), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));
-    m.position.copy(v3(x, y, h));
-    this.table.add(m);
-    this.rings.push({ m, t: 0, dur, size });
-  }
+  ring(x, y, color, size = 8, dur = 0.6, h = 0.12) { this.ringFx.add(v3(x, y, h), color, size, dur); }
 
   // une statue lance une bille sur la table (multibille divin)
   godThrow(d) {
@@ -1305,11 +1283,22 @@ export class View {
     if (god && this.gods.gods[god] && this.camMode !== 2 && (!this.cine || this.cine.kind === 'focus')) this.cine = { kind: 'focus', god, t: 0, w: this.cine ? this.cine.w : 0, dur: dur + 0.3, maxW: this.safeForCine() ? 1 : 0.22 };
   }
   timeScale() {
-    const s = this.slow;
-    if (!s) return 1;
+    const s = this.slow, g = this.garde();
+    if (!s) return g;
     const u = s.t / s.dur;
     const env = u < 0.12 ? u / 0.12 : u > 0.7 ? (1 - u) / 0.3 : 1;
-    return 1 - (1 - s.scale) * Math.max(0, Math.min(1, env));
+    return Math.min(g, 1 - (1 - s.scale) * Math.max(0, Math.min(1, env)));
+  }
+  // une cinématique ne doit jamais coûter la bille : rampe suivie au ralenti, puis pause pendant le retour de la
+  // caméra, puis reprise progressive
+  garde() {
+    const c = this.cine, now = performance.now() / 1000, dt = Math.min(0.05, now - (this.gardeT || now)); this.gardeT = now;
+    if (this.game.state !== 'play') { this.loin = false; return 1; }
+    if (c && c.kind !== 'focus' && c.kind !== 'rescue' && c.w > 0.3) { this.loin = true; this.pauseN = 0; this.repriseN = 0; }
+    if (!this.loin) return 1;
+    if (this.safeForCine()) return c && c.kind === 'ramp' ? 0.55 : 1;
+    this.pauseN += dt; if (this.repriseN === 0 && (this.ecart ?? 0) > 7 && this.pauseN < 2.2) return 0.02;
+    this.repriseN += dt; const u = Math.min(1, this.repriseN / 1.1); if (u >= 1) this.loin = false; return 0.3 + 0.7 * u * u * (3 - 2 * u);
   }
   letterbox() { return !!(this.slow || (this.cine && this.cine.kind !== 'tunnel' && this.cine.w > 0.3)); }
   wave(worldPos) {
@@ -1367,34 +1356,21 @@ export class View {
 
   setCamMode(m) { this.camMode = m; localStorage.setItem('olympos.cam', String(m)); }
 
-  // ── qualité adaptative : vise 60 images/s ──
+  // ── qualité adaptative : vise 60 images/s en allégeant ce qui freine vraiment (voir Governor) ──
   perfTick(realDt) {
-    const P = this.perfS || (this.perfS = { acc: 0, n: 0, sAcc: 0, sN: 0, lvl: 0, minLvl: 0, cool: 4, good: 0, slow7: 0, upAt: -99, maxPR: this.renderer.getPixelRatio() });
+    const g = this.gov || (this.gov = new Governor({ onPixels: (l) => this.applyQuality(l), onDetail: (l) => this.applyDetail(l) }));
+    if (!this.maxPR) this.maxPR = this.renderer.getPixelRatio();
     // images volontairement espacées (30 i/s sur mobile) : rien à en conclure
-    if (this.throttled) { P.acc = 0; P.n = 0; P.sAcc = 0; P.sN = 0; return; }
-    if (!(realDt > 0) || realDt > 0.5) return;
-    P.acc += realDt; P.n++; P.cool -= realDt;
-    // images isolées de plus de 50 ms (compilation, ramasse-miettes) : comptées dans l'affichage i/s,
-    // mais elles ne disent rien de la charge régulière et ne doivent pas faire baisser la qualité
-    if (realDt > 0.05) { P.sAcc += realDt; P.sN++; }
-    if (P.acc < 1) return;
-    this.fps = P.n / P.acc;
-    const steady = P.n - P.sN > 0 ? (P.n - P.sN) / (P.acc - P.sAcc) : this.fps;
-    P.acc = 0; P.n = 0; P.sAcc = 0; P.sN = 0;
-    if (P.cool > 0) return;
+    if (this.throttled) { g.reset(); return; }
+    g.tick(realDt, this.cpuMs || 0, !this.busy);
+    this.fps = g.fps;
     // téléphone qui ne tient pas 45 i/s même au plus bas (souvent bridé par la chaleur) : 30 i/s régulières
     // valent mieux qu'une image qui saute entre 11 et 40, et la puce chauffe deux fois moins
-    if (this.mobile && P.lvl >= 7 && steady < 45) { if (++P.slow7 >= 3) this.halfRate = true; } else P.slow7 = 0;
-    if (steady < 54 && P.lvl < 7) {
-      if (this.t - P.upAt < 5) P.minLvl = P.lvl + 1;     // la montée précédente était de trop
-      P.lvl++; this.applyQuality(P.lvl); P.cool = 1.2; P.good = 0;
-    } else if (this.fps > 58.5 && P.lvl > P.minLvl) {
-      if (++P.good >= 6) { P.lvl--; this.applyQuality(P.lvl); P.cool = 2; P.good = 0; P.upAt = this.t; }
-    } else P.good = 0;
+    if (this.mobile && (g.pixels >= 7 || g.detail >= 4) && g.fps < 45) { this.slowT = (this.slowT || 0) + realDt; if (this.slowT > 3) this.halfRate = true; } else this.slowT = 0;
   }
+  // moins de pixels (carte graphique saturée)
   applyQuality(l) {
-    const P = this.perfS, m = P.maxPR;
-    this.cubeOff = l >= 1;
+    const m = this.maxPR;
     let pr = [m, m, Math.min(m, 1.25), Math.min(m, 1.1), Math.min(m, 1), Math.min(m, 1), 0.85, 0.7][l];
     if (this.mobile) {
       // téléphone (3 à 4 pixels par point) : le halo (bloom, ~10 passes plein écran) part avant la netteté,
@@ -1402,15 +1378,22 @@ export class View {
       pr = [m, Math.min(m, 1.25), Math.min(m, 1.1), Math.min(m, 1), Math.min(m, 1), Math.min(m, 1), 0.9, 0.85][l];
       this.bloom.enabled = l < 4;
     }
-    this.shadowEvery = l >= 5 ? 2 : 1;
-    if (l < 5) this.renderer.shadowMap.autoUpdate = true;
+    this.qualityLevel = l;
     if (Math.abs(this.renderer.getPixelRatio() - pr) > 0.01) {
       this.renderer.setPixelRatio(pr);
       this.composer.setPixelRatio(pr);
       this.resize();
     }
-    this.qualityLevel = l;
-    if (this.sanct) this.sanct.setQuality(l);
+    this.applyLoad();
+  }
+  // moins d'objets (processeur saturé) : l'image garde toute sa netteté
+  applyDetail(d) { this.detailLevel = d; this.applyLoad(); }
+  applyLoad() {
+    const l = this.qualityLevel || 0, d = this.detailLevel || 0;
+    this.cubeOff = l >= 1 || d >= 1;
+    this.shadowEvery = Math.max(l >= 5 ? 2 : 1, [1, 2, 3, 4, 6][d]);
+    if (this.sanct) { this.sanct.setQuality(Math.max(l, [0, 0, 3, 5, 7][d])); this.sanct.setDetail(d); }
+    if (this.beasts) this.beasts.root.visible = d < 3;
   }
 
   // fusion des objets immobiles (une fois, au chargement) : moins d'appels de dessin
@@ -1547,6 +1530,7 @@ export class View {
     this.t += dt;
     // seules les vraies images comptent : les essais du chargement (optimize, 700 pas de 0,1 s sans
     // affichage) passaient pour du 10 i/s et la partie démarrait en qualité minimale
+    const cpu0 = performance.now();
     if (!noRender) this.perfTick(this.rawDt ?? realDt);
     if (this.slow) { this.slow.t += realDt; if (this.slow.t >= this.slow.dur) this.slow = null; }
     this.waveT += realDt;
@@ -1565,54 +1549,7 @@ export class View {
     const W2 = this.world, G = this.game;
     const t = this.t;
 
-    // billes
-    const seen = new Set();
-    let tunnelBall = null, skyBall = null;
-    for (const b of W2.balls) {
-      seen.add(b.id);
-      let m = this.balls.get(b.id);
-      if (!m) {
-        m = new THREE.Mesh(this.ballGeo || (this.ballGeo = new THREE.SphereGeometry(R, 48, 32)), this.M.ball);
-        m.castShadow = true;
-        // halo doré + étoile scintillante qui accompagnent la bille
-        const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, color: new THREE.Color('#ffc84a'), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.5 }));
-        halo.scale.setScalar(6.5);
-        const star = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.starFlareTex || (this.starFlareTex = starFlare()), color: new THREE.Color('#fff2c0'), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.85 }));
-        star.scale.setScalar(5.5);
-        m.add(halo, star);
-        m.userData.bling = { halo, star, ph: Math.random() * 6 };
-        this.table.add(m);
-        this.balls.set(b.id, m);
-      }
-      let h = R + b.h;
-      if (b.state === 'held') h = R - 1.6;
-      if (b.state === 'under') h = -4;
-      { const bl = m.userData.bling; if (bl) { bl.star.material.rotation = t * 1.7 + bl.ph; const tw = 0.75 + 0.25 * Math.sin(t * 9 + bl.ph); bl.star.scale.setScalar(5 * tw); bl.halo.material.opacity = 0.42 + 0.12 * Math.sin(t * 5 + bl.ph); } }
-      if (b.state === 'magnet') h = R + 0.35 + Math.sin(t * 9) * 0.12;
-      m.position.copy(v3(b.x, b.y, h));
-      m.visible = b.state !== 'under' && b.state !== 'vault';
-      // traînée de la bille lancée par un dieu
-      if (b.thrown && b.state === 'hop') {
-        const c = this._thrC || (this._thrC = new THREE.Color());
-        c.set(GOD[b.thrown].color);
-        for (let k = 0; k < 3; k++) this.emit(m.position, c, new THREE.Vector3((Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3), 0.45 + Math.random() * 0.3, 0, 2.4);
-        if (b.thrown === 'zeus' && this.frame % 9 === 0) this.bolt(m.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 4, 2, (Math.random() - 0.5) * 4)), m.position.clone(), '#fff3b0', 0.12, 0.06);
-      }
-      if (b.state === 'sky') skyBall = b;
-      if (b.state === 'tunnel') {
-        tunnelBall = b;
-        const [h0, h1] = W2.tunnelDef.hidden;
-        if (b.tun.s > h0 + 1 && b.tun.s < h1 - 1) m.visible = false;
-      }
-      // roulement visuel
-      const dx = b.rollX, dy = b.rollY;
-      if (dx || dy) {
-        const d = Math.hypot(dx, dy);
-        m.rotateOnWorldAxis(new THREE.Vector3(-dy, 0, -dx).normalize().applyQuaternion(this.table.quaternion), d / R);
-        b.rollX = 0; b.rollY = 0;
-      }
-    }
-    for (const [id, m] of this.balls) if (!seen.has(id)) { this.table.remove(m); const bl = m.userData.bling; if (bl) { bl.halo.material.dispose(); bl.star.material.dispose(); } this.balls.delete(id); }
+    const { tunnelBall, skyBall } = this.updateBalls(t);
     this.rescueFx.update(dt, t);
     this.cartoon.update(dt, t);
     this.sanct.update(dt, t, this.camera);
@@ -1634,179 +1571,7 @@ export class View {
     if (this.helios) this.helios.update(dt, t, skyBall, !!(G && G.heliosLit && G.state === 'play'), skyPos);
     if (this.hermesLoop) this.hermesLoop.update(dt, t, skyBall, !!(G && G.wingsLit && G.state === 'play'), skyPos);
 
-    {
-      const q = G.rescueQTE, on = q && !q.fired;
-      for (const o of this.flipperObjs) {
-        o.g.rotation.y = o.f.angle;
-        o.glowMat.opacity = on ? 0.45 + 0.4 * Math.sin(t * 14) : Math.max(0, o.glowMat.opacity - dt * 3);
-        if (on) o.glowMat.color.set(GOD[q.god].color);
-      }
-    }
-
-    for (const o of Object.values(this.bumperObjs)) {
-      o.hit = Math.max(0, o.hit - dt * 5);
-      o.bodyMat.emissiveIntensity = 0.35 + o.hit * 4 + (G.godDone && G.godDone.zeus ? 0.6 + 0.4 * Math.sin(t * 6) : 0);
-      o.capMat.emissiveIntensity = 0.25 + o.hit * 2.5;
-      o.capG.position.y = 2.45 - o.hit * 0.45;
-      o.pool.material.opacity = 0.18 + o.hit * 0.8;
-    }
-    for (const o of Object.values(this.slingObjs)) {
-      o.hit = Math.max(0, o.hit - dt * 7);
-      o.holder.position.copy(o.base).add(new THREE.Vector3(o.nx * o.hit * 0.6, 0, -o.ny * o.hit * 0.6));
-      o.plastic.material.emissiveIntensity = 0.3 + o.hit * 2;
-      o.pool.material.opacity = 0.1 + o.hit * 0.7;
-    }
-    for (const [id, o] of Object.entries(this.dropObjs)) {
-      const up = W2.dropSegs[id].enabled;
-      const target = up ? 1.2 : -1.35;
-      o.h += (target - o.h) * Math.min(1, dt * (up ? 10 : 25));
-      o.m.position.y = o.h;
-      o.face.emissiveIntensity = up ? 0.35 + 0.25 * Math.sin(t * 3 + o.m.position.z) : 0;
-    }
-    for (const o of Object.values(this.standObjs)) {
-      o.hit = Math.max(0, o.hit - dt * 4);
-      const lit = G.standLit && G.standLit[o.i];
-      o.mat.emissiveIntensity = (lit ? 1.6 : 0.15 + 0.15 * Math.sin(t * 4 + o.i)) + o.hit * 3;
-      o.pool.material.opacity = (lit ? 0.35 : 0.05) + o.hit * 0.6;
-    }
-    // la cible centrale s'enfonce quand le portail de l'Olympe s'ouvre
-    if (this.world.templePortal) { const o = this.standObjs.s2, tgt = this.world.templePortal.open ? -2.4 : 1.0; o.m.position.y += (tgt - o.m.position.y) * Math.min(1, dt * 8); }
-    for (const [id, o] of Object.entries(this.rampObjs)) {
-      o.hit = Math.max(0, o.hit - dt * 1.5);
-      o.floorMat.emissiveIntensity = 0.12 + o.hit * 1.5;
-      o.glass.emissiveIntensity = 0.08 + o.hit * 1.0;
-      // LED : défilement rapide quand la bille monte, lent quand le tir est allumé
-      {
-        const onRamp = W2.balls.some((b) => b.state === 'ramp' && b.ramp.def.id === id);
-        const lit = G.state === 'play' ? G.lamp('arrow_' + id) : 1;
-        const c = new THREE.Color();
-        const speed = onRamp ? 3.2 : lit >= 2 ? 1.4 : 0.5;
-        o.ledPh = (o.ledPh || 0) + dt * speed;
-        o.ledPts.forEach((q, k) => {
-          const wave = 0.5 + 0.5 * Math.sin((q.u * 9 - o.ledPh * 4) * Math.PI);
-          const lvl = onRamp ? 0.25 + wave * 2.2 : lit ? 0.15 + wave * (lit >= 2 ? 1.3 : 0.6) : 0.12;
-          c.copy(o.color).multiplyScalar(lvl + o.hit * 1.5);
-          o.leds.setColorAt(k, c);
-        });
-        o.leds.instanceColor.needsUpdate = true;
-        if (this.rampSigns && this.rampSigns[id]) this.rampSigns[id].emissiveIntensity = 0.45 + (lit >= 2 ? 0.35 + 0.25 * Math.sin(t * 8) : 0) + o.hit * 1.2;
-      }
-    }
-    {
-      const o = this.scoopObj;
-      o.hit = Math.max(0, o.hit - dt * 0.8);
-      o.ringMat.color.set('#b45cff').multiplyScalar(1.5 + Math.sin(t * 4) * 0.5 + o.hit * 3);
-      o.pool.material.opacity = 0.25 + Math.sin(t * 3) * 0.08 + o.hit * 0.6;
-      if (this.frame % 3 === 0) for (const b of this.toys.hades.brazier) this.flame(b.x, b.y, b.h, Math.random() < 0.3 ? '#ff7adf' : '#9a3cff');
-    }
-    {
-      const o = this.spinnerObj;
-      o.angle += o.vel * dt;
-      o.vel *= Math.exp(-dt * 1.4);
-      if (Math.abs(o.vel) < 0.3) { o.vel = 0; o.angle += (Math.round(o.angle / Math.PI) * Math.PI - o.angle) * Math.min(1, dt * 6); }
-      o.g.rotation.x = o.angle;
-      o.plateMat.emissiveIntensity = 0.1 + Math.min(2, Math.abs(o.vel) * 0.05);
-    }
-    {
-      const o = this.discObj;
-      o.hit = Math.max(0, o.hit - dt * 2);
-      o.disc.rotation.z = W2.disc.angle;
-      o.mat.emissiveIntensity = 0.15 + o.hit * 0.8;
-      o.pool.material.opacity = 0.12 + o.hit * 0.5;
-    }
-    // aimants : arcs électriques
-    {
-      const fm = W2.mag.forge;
-      if (fm.on && this.frame % 9 === 0) {
-        const a1 = Math.random() * Math.PI * 2, a2 = a1 + 1 + Math.random() * 2;
-        this.bolt(v3(23.5 + Math.cos(a1) * 4.6, 36 + Math.sin(a1) * 4.6, 0.4), v3(23.5 + Math.cos(a2) * 4.6, 36 + Math.sin(a2) * 4.6, 0.4), '#ffb060', 0.12, 0.06);
-      }
-      for (const m of W2.magnets) {
-        if (m.held && this.frame % 3 === 0) {
-          const a = Math.random() * Math.PI * 2;
-          const col = m.id === 'forge' ? '#ffb060' : '#cfe0ff';
-          this.bolt(v3(m.x + Math.cos(a) * (m.id === 'forge' ? 4.6 : 2), m.y + Math.sin(a) * (m.id === 'forge' ? 4.6 : 2), 0.3), v3(m.x, m.y, R + 0.4), col, 0.1, 0.07);
-          this.sparks(m.x, m.y, R + 0.4, col, 3, 10, 8);
-        }
-      }
-      this.lights.forge.userData.base = fm.on ? 6 + Math.sin(t * 8) * 2 : 0;
-    }
-    for (const o of this.gateObjs) {
-      let want = 0;
-      for (const b of W2.balls) {
-        if (b.state !== 'play') continue;
-        const mx = (o.a[0] + o.b[0]) / 2, my = (o.a[1] + o.b[1]) / 2;
-        if (Math.hypot(b.x - mx, b.y - my) < 4) want = 1.3;
-      }
-      o.angle += (want - o.angle) * Math.min(1, dt * (want ? 18 : 4));
-      o.pivot.rotation.x = -o.angle;
-    }
-    {
-      const pull = G.plungerPull || 0;
-      this.plungerObj.g.position.z = this.plungerObj.base + pull * 3.2;
-      this.plungerObj.spring.scale.z = 1 - pull * 0.45;
-    }
-    // lampes (+ spectacle)
-    const sh = this.show;
-    if (sh) { sh.t += dt; if (sh.t > sh.dur) this.show = null; }
-    for (const ins of this.inserts) {
-      const st = G.lamp(ins.id);
-      let target;
-      if (st === 4) {
-        const ph = t * 3 - ins.idx * 0.45;
-        target = Math.pow(Math.max(0, Math.sin(ph)), 6) * 2.4 + 0.12;
-      } else if (st === 1) target = 2.2;
-      else if (st === 2) target = Math.sin(t * Math.PI * 2 * 1.6) > 0 ? 2.2 : 0.15;
-      else if (st === 3) target = Math.sin(t * Math.PI * 2 * 5) > 0 ? 2.8 : 0.15;
-      else target = 0.13;
-      let col = ins.base;
-      if (sh) {
-        const front = sh.t * 90 - 10;
-        const k = Math.max(0, 1 - Math.abs(ins.y - front) / 14) * (1 - sh.t / sh.dur);
-        if (k > 0) { target = Math.max(target, 3 * k); col = ins.base.clone().lerp(sh.color, k); }
-      }
-      ins.level += (target - ins.level) * Math.min(1, dt * 22);
-      ins.mat.color.copy(col).multiplyScalar(ins.level);
-      ins.pool.material.color.copy(col);
-      ins.pool.material.opacity = Math.min(0.8, Math.max(0, ins.level - 0.13) * 0.22);
-    }
-    for (const p of this.gi) p.material.opacity = G.tilted ? 0 : 0.1 + Math.sin(t * 2 + p.userData.ph) * 0.015;
-    // lumières
-    for (const l of Object.values(this.lights)) {
-      l.userData.boost = Math.max(0, l.userData.boost - dt * 2.5);
-      l.intensity = l.userData.base * (1 + l.userData.boost * 8) + (l === this.lights.forge ? l.userData.boost * 60 : 0);
-      if (l.userData.boost < 0.05) l.color.lerp(l.userData.color, Math.min(1, dt * 4));
-    }
-    let flash = 0; const fc = new THREE.Color(0, 0, 0);
-    for (const f of this.flashes) { f.a -= dt * 1.6; if (f.a > 0) { fc.add(f.color.clone().multiplyScalar(f.a)); flash += f.a; } }
-    this.flashes = this.flashes.filter((f) => f.a > 0);
-    this.hemi.intensity = 0.4 + Math.min(flash, 1) * 1.1;
-    this.hemi.color.set('#9aa8ff').lerp(fc.clone().multiplyScalar(1 / Math.max(flash, 1e-3)), Math.min(1, flash));
-    this.key.intensity = G.tilted ? 0.5 : 1.5;
-
-    for (const b of this.bolts) {
-      b.life -= dt;
-      b.m.material.opacity = Math.max(0, b.life / b.max) * (Math.random() < 0.3 ? 0.4 : 1);
-      if (b.life <= 0) { b.parent.remove(b.m); b.m.geometry.dispose(); b.m.material.dispose(); }
-    }
-    this.bolts = this.bolts.filter((b) => b.life > 0);
-    for (const r of this.rings) {
-      r.t += dt;
-      const k = r.t / r.dur;
-      r.m.scale.setScalar(0.5 + k * r.size);
-      r.m.material.opacity = Math.max(0, 1 - k);
-      if (k >= 1) { this.table.remove(r.m); r.m.material.dispose(); }
-    }
-    this.rings = this.rings.filter((r) => r.t < r.dur);
-    for (const f of this.floaters) {
-      f.life -= dt;
-      const k = 1 - f.life / f.max;
-      f.s.position.y = 4 + k * 22;
-      f.s.material.opacity = Math.sin(Math.min(1, k * 1.2) * Math.PI);
-      if (f.life <= 0) { this.table.remove(f.s); f.s.material.dispose(); }
-    }
-    this.floaters = this.floaters.filter((f) => f.life > 0);
-    this.updateParticles(dt);
+    this.updateMecs(dt, t);
     this.toys.update(dt, t, G);
     {
       const fb = W2.balls.find((b) => b.state === 'play') || W2.balls[0];
@@ -1885,6 +1650,189 @@ export class View {
       }
     }
 
+    this.trail();
+    this.present(dt, noRender, realDt, cpu0);
+  }
+
+  // caméra, passe finale et affichage
+  present(dt, noRender, realDt, cpu0) {
+    const t = this.t;
+    this.updateCamera(realDt);
+    this.screenFlash = Math.max(0, this.screenFlash - dt * 1.5);
+    this.finish.uniforms.time.value = t % 100;
+    this.finish.uniforms.flash.value = this.screenFlash;
+    this.finish.uniforms.sat.value = 1 - this.desat * 0.85;
+    this.finish.uniforms.waveT.value = this.waveT;
+    this.finish.uniforms.aspect.value = this.camera.aspect;
+    if (!noRender) {
+      this.pools.update();
+      this.skipFaded();
+      this.updateReflections();
+      // gros effets superposés : les ombres (~140 appels) une image sur deux, imperceptible dans le feu de l'action
+      this.busy = this.world.balls.length > 2 || this.boltFx.live.length > 5 || this.cartoon.items.length > 14;
+      const every = Math.max(this.shadowEvery || 1, this.busy ? 2 : 1), sm = this.renderer.shadowMap;
+      sm.autoUpdate = every === 1;
+      if (every > 1 && this.frame % every === 0) sm.needsUpdate = true;
+      this.composer.render(dt);
+      this.cpuMs = performance.now() - cpu0;
+    }
+  }
+
+  // mécanismes de la table : flippers, bumpers, cibles, rampes, portillons, lampes
+  updateMecs(dt, t) {
+    const W2 = this.world, G = this.game;
+    {
+      const q = G.rescueQTE, on = q && !q.fired;
+      for (const o of this.flipperObjs) {
+        o.g.rotation.y = o.f.angle;
+        o.glowMat.opacity = on ? 0.45 + 0.4 * Math.sin(t * 14) : Math.max(0, o.glowMat.opacity - dt * 3);
+        if (on) o.glowMat.color.set(GOD[q.god].color);
+      }
+    }
+
+    for (const o of Object.values(this.bumperObjs)) {
+      o.hit = Math.max(0, o.hit - dt * 5);
+      o.bodyMat.emissiveIntensity = 0.35 + o.hit * 4 + (G.godDone && G.godDone.zeus ? 0.6 + 0.4 * Math.sin(t * 6) : 0);
+      o.capMat.emissiveIntensity = 0.25 + o.hit * 2.5;
+      o.capG.position.y = 2.45 - o.hit * 0.45;
+      o.pool.material.opacity = 0.18 + o.hit * 0.8;
+    }
+    for (const o of Object.values(this.slingObjs)) {
+      o.hit = Math.max(0, o.hit - dt * 7);
+      o.holder.position.copy(o.base).add(new THREE.Vector3(o.nx * o.hit * 0.6, 0, -o.ny * o.hit * 0.6));
+      o.plastic.material.emissiveIntensity = 0.3 + o.hit * 2;
+      o.pool.material.opacity = 0.1 + o.hit * 0.7;
+    }
+    for (const [id, o] of Object.entries(this.dropObjs)) {
+      const up = W2.dropSegs[id].enabled;
+      const target = up ? 1.2 : -1.35;
+      o.h += (target - o.h) * Math.min(1, dt * (up ? 10 : 25));
+      o.m.position.y = o.h;
+      o.face.emissiveIntensity = up ? 0.35 + 0.25 * Math.sin(t * 3 + o.m.position.z) : 0;
+    }
+    for (const o of Object.values(this.standObjs)) {
+      o.hit = Math.max(0, o.hit - dt * 4);
+      const lit = G.standLit && G.standLit[o.i];
+      o.mat.emissiveIntensity = (lit ? 1.6 : 0.15 + 0.15 * Math.sin(t * 4 + o.i)) + o.hit * 3;
+      o.pool.material.opacity = (lit ? 0.35 : 0.05) + o.hit * 0.6;
+    }
+    // la cible centrale s'enfonce quand le portail de l'Olympe s'ouvre
+    if (this.world.templePortal) { const o = this.standObjs.s2, tgt = this.world.templePortal.open ? -2.4 : 1.0; o.m.position.y += (tgt - o.m.position.y) * Math.min(1, dt * 8); }
+    for (const [id, o] of Object.entries(this.rampObjs)) {
+      o.hit = Math.max(0, o.hit - dt * 1.5);
+      o.floorMat.emissiveIntensity = 0.12 + o.hit * 1.5;
+      o.glass.emissiveIntensity = 0.08 + o.hit * 1.0;
+      // LED : défilement rapide quand la bille monte, lent quand le tir est allumé
+      {
+        const onRamp = W2.balls.some((b) => b.state === 'ramp' && b.ramp.def.id === id);
+        const lit = G.state === 'play' ? G.lamp('arrow_' + id) : 1;
+        const c = new THREE.Color();
+        const speed = onRamp ? 3.2 : lit >= 2 ? 1.4 : 0.5;
+        o.ledPh = (o.ledPh || 0) + dt * speed;
+        o.ledPts.forEach((q, k) => {
+          const wave = 0.5 + 0.5 * Math.sin((q.u * 9 - o.ledPh * 4) * Math.PI);
+          const lvl = onRamp ? 0.25 + wave * 2.2 : lit ? 0.15 + wave * (lit >= 2 ? 1.3 : 0.6) : 0.12;
+          c.copy(o.color).multiplyScalar(lvl + o.hit * 1.5);
+          o.leds.setColorAt(k, c);
+        });
+        o.leds.instanceColor.needsUpdate = true;
+        if (this.rampSigns && this.rampSigns[id]) this.rampSigns[id].emissiveIntensity = 0.45 + (lit >= 2 ? 0.35 + 0.25 * Math.sin(t * 8) : 0) + o.hit * 1.2;
+      }
+    }
+    {
+      const o = this.scoopObj;
+      o.hit = Math.max(0, o.hit - dt * 0.8);
+      o.ringMat.color.set(this.th ? this.th.accent : '#b45cff').multiplyScalar(1.5 + Math.sin(t * 4) * 0.5 + o.hit * 3);
+      o.pool.material.opacity = 0.25 + Math.sin(t * 3) * 0.08 + o.hit * 0.6;
+      if (this.toys && this.frame % 3 === 0) for (const b of this.toys.hades.brazier) this.flame(b.x, b.y, b.h, Math.random() < 0.3 ? '#ff7adf' : '#9a3cff');
+    }
+    {
+      const o = this.spinnerObj;
+      o.angle += o.vel * dt;
+      o.vel *= Math.exp(-dt * 1.4);
+      if (Math.abs(o.vel) < 0.3) { o.vel = 0; o.angle += (Math.round(o.angle / Math.PI) * Math.PI - o.angle) * Math.min(1, dt * 6); }
+      o.g.rotation.x = o.angle;
+      o.plateMat.emissiveIntensity = 0.1 + Math.min(2, Math.abs(o.vel) * 0.05);
+    }
+    if (this.discObj) {
+      const o = this.discObj;
+      o.hit = Math.max(0, o.hit - dt * 2);
+      o.disc.rotation.z = W2.disc.angle;
+      o.mat.emissiveIntensity = 0.15 + o.hit * 0.8;
+      o.pool.material.opacity = 0.12 + o.hit * 0.5;
+    }
+    // aimants : arcs électriques
+    if (W2.mag.forge) {
+      const fm = W2.mag.forge;
+      if (fm.on && this.frame % 9 === 0) {
+        const a1 = Math.random() * Math.PI * 2, a2 = a1 + 1 + Math.random() * 2;
+        this.bolt(v3(23.5 + Math.cos(a1) * 4.6, 36 + Math.sin(a1) * 4.6, 0.4), v3(23.5 + Math.cos(a2) * 4.6, 36 + Math.sin(a2) * 4.6, 0.4), '#ffb060', 0.12, 0.06);
+      }
+      for (const m of W2.magnets) {
+        if (m.held && this.frame % 3 === 0) {
+          const a = Math.random() * Math.PI * 2;
+          const col = m.id === 'forge' ? '#ffb060' : '#cfe0ff';
+          this.bolt(v3(m.x + Math.cos(a) * (m.id === 'forge' ? 4.6 : 2), m.y + Math.sin(a) * (m.id === 'forge' ? 4.6 : 2), 0.3), v3(m.x, m.y, R + 0.4), col, 0.1, 0.07);
+          this.sparks(m.x, m.y, R + 0.4, col, 3, 10, 8);
+        }
+      }
+      this.lights.forge.userData.base = fm.on ? 6 + Math.sin(t * 8) * 2 : 0;
+    }
+    for (const o of this.gateObjs) {
+      let want = 0;
+      for (const b of W2.balls) {
+        if (b.state !== 'play') continue;
+        const mx = (o.a[0] + o.b[0]) / 2, my = (o.a[1] + o.b[1]) / 2;
+        if (Math.hypot(b.x - mx, b.y - my) < 4) want = 1.3;
+      }
+      o.angle += (want - o.angle) * Math.min(1, dt * (want ? 18 : 4));
+      o.pivot.rotation.x = -o.angle;
+    }
+    {
+      const pull = G.plungerPull || 0;
+      this.plungerObj.g.position.z = this.plungerObj.base + pull * 3.2;
+      this.plungerObj.spring.scale.z = 1 - pull * 0.45;
+    }
+    // lampes (+ spectacle)
+    const sh = this.show;
+    if (sh) { sh.t += dt; if (sh.t > sh.dur) this.show = null; }
+    for (const ins of this.inserts) {
+      const st = G.lamp(ins.id);
+      let target;
+      if (st === 4) {
+        const ph = t * 3 - ins.idx * 0.45;
+        target = Math.pow(Math.max(0, Math.sin(ph)), 6) * 2.4 + 0.12;
+      } else if (st === 1) target = 2.2;
+      else if (st === 2) target = Math.sin(t * Math.PI * 2 * 1.6) > 0 ? 2.2 : 0.15;
+      else if (st === 3) target = Math.sin(t * Math.PI * 2 * 5) > 0 ? 2.8 : 0.15;
+      else target = 0.13;
+      let col = ins.base;
+      if (sh) {
+        const front = sh.t * 90 - 10;
+        const k = Math.max(0, 1 - Math.abs(ins.y - front) / 14) * (1 - sh.t / sh.dur);
+        if (k > 0) { target = Math.max(target, 3 * k); col = ins.base.clone().lerp(sh.color, k); }
+      }
+      ins.level += (target - ins.level) * Math.min(1, dt * 22);
+      ins.mat.color.copy(col).multiplyScalar(ins.level);
+      ins.pool.material.color.copy(col);
+      ins.pool.material.opacity = Math.min(0.8, Math.max(0, ins.level - 0.13) * 0.22);
+    }
+    for (const p of this.gi) p.material.opacity = G.tilted ? 0 : 0.1 + Math.sin(t * 2 + p.userData.ph) * 0.015;
+    this.updateLights(dt);
+    this.boltFx.update(dt);
+    this.ringFx.update(dt);
+    for (const f of this.floaters) {
+      f.life -= dt;
+      const k = 1 - f.life / f.max;
+      f.s.position.y = 4 + k * 22;
+      f.s.material.opacity = Math.sin(Math.min(1, k * 1.2) * Math.PI);
+      if (f.life <= 0) { this.table.remove(f.s); f.s.material.dispose(); }
+    }
+    this.floaters = this.floaters.filter((f) => f.life > 0);
+    this.updateParticles(dt);
+  }
+  trail() {
+    const W2 = this.world;
     // traînée lumineuse des billes rapides
     for (const b of W2.balls) {
       if (b.state !== 'play' && b.state !== 'ramp') continue;
@@ -1897,20 +1845,79 @@ export class View {
       this.emit(m.position, this.trailColor || new THREE.Color('#ffcf5a'), new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.4, (Math.random() - 0.5) * 0.6), 0.25 + k * 0.35, 0, 1.0 + k * 1.6);
       if (sp > 160 && this.frame % 2 === 0) this.emit(m.position, new THREE.Color('#ffffff'), new THREE.Vector3((Math.random() - 0.5) * 3, 1, (Math.random() - 0.5) * 3), 0.3, 4, 2.2);
     }
+  }
 
-    this.updateCamera(realDt);
-    this.screenFlash = Math.max(0, this.screenFlash - dt * 1.5);
-    this.finish.uniforms.time.value = t % 100;
-    this.finish.uniforms.flash.value = this.screenFlash;
-    this.finish.uniforms.sat.value = 1 - this.desat * 0.85;
-    this.finish.uniforms.waveT.value = this.waveT;
-    this.finish.uniforms.aspect.value = this.camera.aspect;
-    if (!noRender) {
-      this.skipFaded();
-      this.updateReflections();
-      if (this.shadowEvery > 1) { this.renderer.shadowMap.autoUpdate = false; if (this.frame % this.shadowEvery === 0) this.renderer.shadowMap.needsUpdate = true; }
-      this.composer.render(dt);
+  updateLights(dt) {
+    if (!this.hemiC) { this.hemiC = this.hemi.color.clone(); this.hemiI = this.hemi.intensity; this.keyI = this.key.intensity; }
+    // lumières
+    for (const l of Object.values(this.lights)) {
+      l.userData.boost = Math.max(0, l.userData.boost - dt * 2.5);
+      l.intensity = l.userData.base * (1 + l.userData.boost * 8) + (l === this.lights.forge ? l.userData.boost * 60 : 0);
+      if (l.userData.boost < 0.05) l.color.lerp(l.userData.color, Math.min(1, dt * 4));
     }
+    let flash = 0; const fc = new THREE.Color(0, 0, 0);
+    for (const f of this.flashes) { f.a -= dt * 1.6; if (f.a > 0) { fc.add(f.color.clone().multiplyScalar(f.a)); flash += f.a; } }
+    this.flashes = this.flashes.filter((f) => f.a > 0);
+    this.hemi.intensity = this.hemiI + Math.min(flash, 1) * 1.1;
+    this.hemi.color.copy(this.hemiC).lerp(fc.clone().multiplyScalar(1 / Math.max(flash, 1e-3)), Math.min(1, flash));
+    this.key.intensity = this.game.tilted ? 0.5 : this.keyI;
+
+  }
+
+  // place les billes, leur roulement et leurs halos
+  updateBalls(t) {
+    const W2 = this.world;
+    // billes
+    const seen = new Set();
+    this.haloFx.begin(); this.starFx.begin();
+    let tunnelBall = null, skyBall = null;
+    for (const b of W2.balls) {
+      seen.add(b.id);
+      let m = this.balls.get(b.id);
+      if (!m) {
+        m = new THREE.Mesh(this.ballGeo || (this.ballGeo = new THREE.SphereGeometry(R, 48, 32)), this.M.ball);
+        m.castShadow = true;
+        m.userData.ph = Math.random() * 6;
+        this.table.add(m);
+        this.balls.set(b.id, m);
+      }
+      let h = R + b.h;
+      if (b.state === 'held') h = R - 1.6;
+      if (b.state === 'under') h = -4;
+      if (b.state === 'magnet') h = R + 0.35 + Math.sin(t * 9) * 0.12;
+      m.position.copy(v3(b.x, b.y, h));
+      if (b.vue) m.position.copy(b.vue);      // bille montrée ailleurs que sur le plateau (manège)
+      m.visible = b.state !== 'under' && b.state !== 'vault';
+      // traînée de la bille lancée par un dieu
+      if (b.thrown && b.state === 'hop') {
+        const c = this._thrC || (this._thrC = new THREE.Color());
+        c.set(GOD[b.thrown].color);
+        for (let k = 0; k < 3; k++) this.emit(m.position, c, new THREE.Vector3((Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3), 0.45 + Math.random() * 0.3, 0, 2.4);
+        if (b.thrown === 'zeus' && this.frame % 9 === 0) this.bolt(m.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 4, 2, (Math.random() - 0.5) * 4)), m.position.clone(), '#fff3b0', 0.12, 0.06);
+      }
+      if (b.state === 'sky') skyBall = b;
+      if (b.state === 'tunnel') {
+        tunnelBall = b;
+        const [h0, h1] = W2.tunnelDef.hidden;
+        if (b.tun.s > h0 + 1 && b.tun.s < h1 - 1) m.visible = false;
+      }
+      // halo doré + étoile scintillante qui accompagnent la bille
+      if (m.visible) {
+        const q = m.position, ph = m.userData.ph, tw = 0.75 + 0.25 * Math.sin(t * 9 + ph), k = m.scale.x;
+        this.haloFx.push(q.x, q.y, q.z, 6.5 * k, HALO_C, 0.42 + 0.12 * Math.sin(t * 5 + ph));
+        this.starFx.push(q.x, q.y, q.z, 5 * tw * k, STAR_C, 0.85, t * 1.7 + ph);
+      }
+      // roulement visuel
+      const dx = b.rollX, dy = b.rollY;
+      if (dx || dy) {
+        const d = Math.hypot(dx, dy);
+        m.rotateOnWorldAxis(new THREE.Vector3(-dy, 0, -dx).normalize().applyQuaternion(this.table.quaternion), d / R);
+        b.rollX = 0; b.rollY = 0;
+      }
+    }
+    for (const [id, m] of this.balls) if (!seen.has(id)) { this.table.remove(m); this.balls.delete(id); }
+    this.haloFx.end(); this.starFx.end();
+    return { tunnelBall, skyBall };
   }
 
   // cube de reflets centré sur la bille la plus visible
@@ -1920,6 +1927,7 @@ export class View {
     if (!this.cubeCam || this.cubeOff) return;
     // plusieurs billes : le cube n'en suit qu'une, une face toutes les deux images suffit
     const slow = this.world.balls.length > 1;
+    if (this.busy) return;                    // déluge : les reflets restent ceux d'avant, personne ne les regarde
     if (slow && this.frame % 2) return;
     const face = (slow ? this.frame >> 1 : this.frame) % 6;
     if (face === 0) {
@@ -1932,7 +1940,7 @@ export class View {
     for (const bm of this.balls.values()) bm.visible = false;
     this.points.visible = false;
     this.titles.root.visible = false;
-    this.sanct.root.visible = false; this.sanct.motes.visible = false; this.beasts.root.visible = false;
+    if (this.sanct) { this.sanct.root.visible = false; this.sanct.motes.visible = false; this.beasts.root.visible = false; }
     for (const s of Object.values(this.gods.gods)) s.root.visible = false;   // statues : trop lourdes pour 6 rendus de plus
     const r = this.renderer;
     const au = r.shadowMap.autoUpdate;
@@ -1949,8 +1957,7 @@ export class View {
     if (face === 5) rt.texture.needsPMREMUpdate = true;
     r.shadowMap.autoUpdate = au;
     for (const s of Object.values(this.gods.gods)) s.root.visible = true;
-    this.beasts.root.visible = true;
-    this.sanct.root.visible = true; this.sanct.motes.visible = this.qualityLevel === undefined || this.qualityLevel < 3;
+    if (this.sanct) { this.beasts.root.visible = (this.detailLevel || 0) < 3; this.sanct.root.visible = true; this.sanct.motes.visible = (this.qualityLevel || 0) < 3; }
     for (const bm of this.balls.values()) bm.visible = true;
     this.points.visible = true;
     this.titles.root.visible = true;
@@ -2109,6 +2116,7 @@ export class View {
     }
     this.table.localToWorld(pos); this.table.localToWorld(look);
     if (!this.camPos) { this.camPos = pos.clone(); this.camLook = look.clone(); }
+    { const e = this._ec || (this._ec = new THREE.Vector3()); e.copy(g.pos); if (c) this.table.localToWorld(e); this.ecart = e.distanceTo(this.camPos); }
     this.camPos.lerp(pos, Math.min(1, dt * k));
     this.camLook.lerp(look, Math.min(1, dt * k));
     this.shakeV = Math.max(0, this.shakeV - dt * 2.5);

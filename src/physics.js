@@ -113,9 +113,11 @@ export class World {
     this.slingCooldown = {};
     this.rampDefs = table.ramps.map((r) => ({ ...r, ...sampleRamp(r.pts) }));
     const tn = table.tunnel;
-    this.tunnelDef = { ...tn, ...sampleRamp(tn.pts) };
-    const S = this.tunnelDef.samples;
-    this.tunnelDef.hidden = [S[tn.hiddenFrom * 16].s, S[tn.hiddenTo * 16].s];
+    if (tn) {
+      this.tunnelDef = { ...tn, ...sampleRamp(tn.pts) };
+      const S = this.tunnelDef.samples;
+      this.tunnelDef.hidden = [S[tn.hiddenFrom * 16].s, S[tn.hiddenTo * 16].s];
+    }
     // rails hors table (Char d'Hélios, Ailes d'Hermès) : sun = point remarquable (anneau du soleil, sommet du looping)
     const near = (S, x, y, h) => { let best = 0, bd = 1e9; for (const q of S) { const d = Math.hypot(q.x - x, q.y - y, h == null ? 0 : q.h - h); if (d < bd) { bd = d; best = q.s; } } return best; };
     const mk = (t) => { const d = { ...t, ...sampleRamp(t.pts) }; d.sunS = near(d.samples, ...t.sun); if (t.loopIdx) d.loopS = t.loopIdx.map((i) => d.samples[Math.min(d.samples.length - 1, i * 16)].s); return d; };
@@ -380,6 +382,8 @@ export class World {
           b.vx += (-dy * D.omega - b.vx) * D.grip * h;
           b.vy += (dx * D.omega - b.vy) * D.grip * h;
           if (!D.inside.has(b.id)) { D.inside.add(b.id); this.emit('disc', { ball: b }); }
+          // manège ouvert : la bille monte à bord (le jeu la repose après ses tours)
+          if (D.ouvert && b.state === 'play') { D.ouvert = false; D.inside.delete(b.id); b.state = 'held'; b.vx = b.vy = 0; b.x = D.x; b.y = D.y; this.emit('manege', { ball: b }); continue; }
         } else D.inside.delete(b.id);
       }
       // aimants
@@ -617,7 +621,7 @@ export class World {
     if (r.s <= 0) {
       const p = rampAt(rd, 0);
       b.state = 'play'; b.ramp = null; b.h = 0;
-      b.x = p.x; b.y = p.y - 0.4; b.vx = 0; b.vy = -Math.max(r.v, 20) * 0.8;
+      b.x = p.x; b.y = p.y - 0.4; b.vx = (Math.random() - 0.5) * (this.table.failJitter || 0); b.vy = -Math.max(r.v, 20) * 0.8;
       this.emit('rampFail', { id: rd.id, ball: b });
       return;
     }

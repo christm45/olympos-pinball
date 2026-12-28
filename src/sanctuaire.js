@@ -873,5 +873,7 @@ export function buildSanctuary(view, v3, M) {
     out.debris.deb.visible = l < 4;
     for (const m of [out.birds.body, out.birds.wl, out.birds.wr]) m.visible = l < 5;
   };
+  // processeur saturé : les îles les plus lointaines de l'action s'effacent en dernier recours
+  out.setDetail = (d) => { for (const isl of out.islands) isl.g.visible = d < 4; };
   return out;
 }

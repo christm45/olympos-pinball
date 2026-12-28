@@ -38,7 +38,7 @@ export class Sound {
       if (!this.bank.ok) this.bank = null;
     }
     this.noiseBuf = this.makeNoise(this.bank ? this.bank.sr : 48000);
-    this.music = new Music(this);
+    this.music = new (this.Partition || Music)(this);
   }
   // préparation en tâche de fond de tous les sons du jeu (pendant l'écran titre)
   warm() {
@@ -222,7 +222,7 @@ export class Sound {
 
   // signature musicale de chaque dieu
   godMotif(god, t = 0) {
-    switch (god) {
+    switch ((this.motifs && this.motifs[god]) || god) {     // tables à thème : chaque quête emprunte une signature
       case 'zeus':
         this.thunder(t + 0.1, 0.6);
         [50, 57, 62, 69].forEach((m, k) => this.tone({ t: t + 0.25 + k * 0.14, f: NOTE(m), type: 'sawtooth', dur: 0.9, vol: 0.1, attack: 0.02, verb: 0.6 }));
@@ -286,7 +286,7 @@ export class Sound {
     let gain = 1;
     if (o.speed && SPEED.has(name)) gain = Math.max(0.02, Math.min(1, o.speed / 300));
     if (name === 'bumper' || name === 'portalOut') oo.id = o.id;
-    if (o.god && GODLY.has(name)) oo.god = o.god;
+    if (o.god && GODLY.has(name)) oo.god = (this.motifs && this.motifs[o.god]) || o.god;
     if (name === 'spinner') oo.n = Math.min(o.n || 1, 12);
     if (name === 'combo') oo.n = Math.min(o.n || 1, 5);
     if (name === 'plunger') oo.power = Math.round((o.power || 0) * 4) / 4;

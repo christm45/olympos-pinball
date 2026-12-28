@@ -10,9 +10,11 @@ function rng(seed) {
 
 // ───────────────────────── icônes ─────────────────────────
 // Dessine l'icône d'un dieu centrée en (0,0), taille ≈ 1 (à mettre à l'échelle par l'appelant).
+export const ICONES = {};      // pictogrammes ajoutés par les tables à thème
 export function drawIcon(c, god) {
   c.save();
   c.lineCap = 'round'; c.lineJoin = 'round';
+  if (ICONES[god]) { ICONES[god](c); c.restore(); return; }
   switch (god) {
     case 'zeus':
       c.beginPath();

@@ -17,5 +17,6 @@ const res = await build({
 });
 let js = res.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
 const html = readFileSync('src/index.html', 'utf8').replace('<!--APP-->', () => `<script>${js}</script>`);
-writeFileSync('index.html', html);
-console.log(`index.html : ${(html.length / 1024).toFixed(0)} Ko`);
+const sortie = process.env.SORTIE || 'index.html';
+writeFileSync(sortie, html);
+console.log(`${sortie} : ${(html.length / 1024).toFixed(0)} Ko`);

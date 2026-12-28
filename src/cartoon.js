@@ -3,6 +3,7 @@
 // statues qui sautent et s'écrasent comme des personnages élastiques.
 import * as THREE from 'three';
 import { GOD } from './table.js';
+import { SpriteBatch } from './fxbatch.js';
 
 export const GOD_WORD = { zeus: 'ZAP !', poseidon: 'SPLASH !', athena: 'TCHAC !', ares: 'CLANG !', apollon: 'FLASH !', hermes: 'ZOUUM !', hades: 'GLOUP !' };
 
@@ -98,6 +99,8 @@ export class CartoonFX {
     this.items = [];
     this.puffTex = puffCanvas();
     this.starTex = starCanvas();
+    // fumées : toutes en un seul appel de dessin (jusqu'à 80 à la fois pendant un déluge)
+    this.puffs = new SpriteBatch(this.puffTex, 160, { additive: false }); view.table.add(this.puffs.mesh);
     this.squash = new Map();   // god → { t, amp }
     this.dizzy = [];
     this.lastBurst = 0;
@@ -129,14 +132,11 @@ export class CartoonFX {
 
   // bouffées de fumée qui gonflent puis s'évaporent
   puff(x, y, h = 1, n = 7, tint = '#ffffff', spread = 4) {
+    const c = new THREE.Color(tint);
     for (let i = 0; i < n; i++) {
-      const mat = new THREE.SpriteMaterial({ map: this.puffTex, color: new THREE.Color(tint), transparent: true, depthWrite: false });
-      const s = new THREE.Sprite(mat);
       const a = (i / n) * Math.PI * 2 + Math.random() * 0.5;
       const sp = spread * (0.6 + Math.random() * 0.6);
-      s.position.copy(this.v3(x, y, h));
-      this.view.table.add(s);
-      this.items.push({ kind: 'puff', s, mat, t: 0, dur: 0.7 + Math.random() * 0.4, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, vh: 1.5 + Math.random() * 2.5, size: 1.6 + Math.random() * 1.4 });
+      this.items.push({ kind: 'puff', c, p: this.v3(x, y, h), t: 0, dur: 0.7 + Math.random() * 0.4, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, vh: 1.5 + Math.random() * 2.5, size: 1.6 + Math.random() * 1.4 });
     }
   }
 
@@ -159,6 +159,7 @@ export class CartoonFX {
 
   update(dt, t) {
     this.now = t;
+    this.puffs.begin();
     for (let i = this.items.length - 1; i >= 0; i--) {
       const o = this.items[i];
       o.t += dt;
@@ -176,15 +177,15 @@ export class CartoonFX {
         o.mat.opacity = 1 - out * out;
         o.s.position.copy(this.v3(o.x, o.y, o.h + o.t * 1.6));
       } else {
-        const p = o.s.position;
+        const p = o.p;
         p.x += o.vx * dt; p.z -= o.vy * dt; p.y += o.vh * dt;
         o.vx *= 1 - dt * 3; o.vy *= 1 - dt * 3;
         const sc = o.size * (0.35 + 0.9 * Math.sqrt(k));
-        o.s.scale.set(sc, sc, 1);
-        o.mat.opacity = k < 0.6 ? 0.92 : 0.92 * (1 - (k - 0.6) / 0.4);
+        this.puffs.push(p.x, p.y, p.z, sc, o.c, k < 0.6 ? 0.92 : 0.92 * (1 - (k - 0.6) / 0.4));
       }
-      if (k >= 1) { this.view.table.remove(o.s); o.mat.dispose(); this.items.splice(i, 1); }
+      if (k >= 1) { if (o.s) { this.view.table.remove(o.s); o.mat.dispose(); } this.items.splice(i, 1); }
     }
+    this.puffs.end();
     for (const [god, q] of this.squash) {
       const st = this.view.gods.gods[god];
       q.t += dt;

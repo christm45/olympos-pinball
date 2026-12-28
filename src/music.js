@@ -3,7 +3,7 @@
 // aulos et lyre. La partition se construit en direct selon le jeu : l'énergie de la bille ajoute des
 // couches, chaque dieu conquis ajoute son instrument, la Titanomachie passe en bataille rapide,
 // l'Ascension en fanfare lydienne, le tunnel d'Hadès plonge la musique sous terre.
-const NOTE = (m) => 440 * Math.pow(2, (m - 69) / 12);
+export const NOTE = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
 // modes (intervalles depuis la tonique)
 const MODES = {
@@ -67,7 +67,9 @@ export class Music {
     this.pos = 0; this.bar = 0; this.next = 0;
     this.lament = 0;
     this.hits = 0; this.late = 0; this.skipped = 0;
-    if (snd.bank) for (const n of Object.keys(NOTES)) this[n] = (...a) => this.sample(n, a);
+    // les partitions des tables à thème ajoutent leurs instruments et leurs états
+    this.NT = { ...NOTES, ...(new.target.NOTES || {}) }; this.ST = new.target.STATES || STATES;
+    if (snd.bank) for (const n of Object.keys(this.NT)) this[n] = (...a) => this.sample(n, a);
   }
 
   // branchement sur la sortie audio (au premier geste du joueur)
@@ -90,7 +92,7 @@ export class Music {
   // même partition, mêmes instruments : chaque note différente est synthétisée une fois hors ligne puis rejouée.
   // volume : arrondi à la puissance de deux (l'écart est rattrapé par un gain), pour ne pas multiplier les échantillons
   sample(name, a) {
-    const N = NOTES[name], raw = Music.prototype[name], bank = this.s.bank;
+    const N = this.NT[name], raw = Object.getPrototypeOf(this)[name], bank = this.s.bank;
     if (!bank.ok) { if (!this.collect) raw.apply(this, a); return; }
     const args = a.slice(), t = args[N.t];
     args[N.t] = 0;
@@ -125,9 +127,9 @@ export class Music {
     this.collect = true;
     try {
       this.level = level; this.lament = 0;
-      const all = { zeus: 1, poseidon: 1, athena: 1, ares: 1, apollon: 1, hermes: 1, hades: 1 };
+      const all = { zeus: 1, poseidon: 1, athena: 1, ares: 1, apollon: 1, hermes: 1, hades: 1, ...(this.s.motifs || {}) };
       for (const st of states) {
-        const cfg = STATES[st], sp = 60 / cfg.bpm / 4;
+        const cfg = this.ST[st], sp = 60 / cfg.bpm / 4;
         this.state = this.want = st;
         for (const [gods, E] of [[{}, 0.1], [{}, 0.6], [all, 1]]) for (this.bar = 0; this.bar < 8; this.bar++) for (this.pos = 0; this.pos < cfg.len; this.pos++) {
           this.gods = gods; this.energy = E; this.play(cfg, 0, sp);
@@ -158,7 +160,7 @@ export class Music {
   drain() { this.lament = 1; }
 
   deg(cfg, d, oct = 0) {
-    const sc = MODES[cfg.mode];
+    const sc = Array.isArray(cfg.mode) ? cfg.mode : MODES[cfg.mode];
     const lvl = this.want === 'play' || this.want === 'battle' ? Math.min(4, this.level - 1) * 2 : 0;
     return cfg.root + lvl + sc[((d % 7) + 7) % 7] + 12 * (oct + Math.floor(d / 7));
   }
@@ -184,7 +186,7 @@ export class Music {
         this.bar = 0;
         this.transition(from, this.state, this.next - c.currentTime);
       }
-      const cfg = STATES[this.state] || STATES.play;
+      const cfg = this.ST[this.state] || this.ST.play;
       const sp = 60 / cfg.bpm / 4;
       // pas déjà passé (fil principal bloqué) : sauté en silence, la mesure continue en rythme ;
       // avant, toutes les notes en retard partaient ensemble (silence puis rafale : le son « figeait »)

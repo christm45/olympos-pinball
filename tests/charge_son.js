@@ -3,13 +3,13 @@
 (async () => {
   const S0 = __olympos.sound, C = S0.constructor, out = [];
   if (S0.ctx) await S0.ctx.suspend();
-  const cas = { silence: null, musique: [], jackpots: [[1, 'jackpot'], [1.02, 'slowmo'], [1.02, 'impact'], [1.7, 'superJackpot'], [1.72, 'zap']],
+  const cas = { silence: null, musique: [], film: [[1, 'film', { nom: 'depart' }], [1.1, 'jackpot']], manege: [[1, 'manege'], [1.1, 'god', { god: 'zeus' }]], jackpots: [[1, 'jackpot'], [1.02, 'slowmo'], [1.02, 'impact'], [1.7, 'superJackpot'], [1.72, 'zap']],
     faveur: [[1, 'god', { god: 'hades' }], [1.01, 'slowmo'], [1.01, 'impact'], [1.3, 'zap']],
     deluge: [[1, 'multiball'], [1.05, 'impact'], [1.3, 'jackpot'], [1.5, 'rescueAct', { god: 'apollon' }], [1.7, 'jackpot'], [1.9, 'superJackpot'], [2, 'god', { god: 'poseidon' }], ...Array.from({ length: 40 }, (_, i) => [1 + i * 0.06, ['bumper', 'sling', 'standup', 'divine'][i % 4], { id: 'b1' }])] };
   for (const [nom, evs] of Object.entries(cas)) {
     const sr = 48000, off = new OfflineAudioContext(2, sr * 3.5, sr), AC = window.AudioContext;
     window.AudioContext = function () { return off; };
-    const s = new C(); s.muted = false; s.musicOn = true; if (S0.bank) s.bank = S0.bank;
+    const s = new C(S0.def); s.muted = false; s.musicOn = true; if (S0.bank) s.bank = S0.bank;
     try { s.init(); } finally { window.AudioContext = AC; }
     clearInterval(s.music.timer);
     s.music.want = s.music.state = nom === 'musique' ? 'play' : 'battle'; s.music.next = 0.05; s.music.gods = { zeus: 1, ares: 1, poseidon: 1, apollon: 1 };
