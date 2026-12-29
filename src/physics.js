@@ -1,5 +1,6 @@
 // Moteur physique 2D du flipper (plan du plateau) + trajets 3D sur les rampes.
 import { R, PFW } from './table.js';
+import { preparer, avancer, forces, contacts, dansMini } from './mecanismes.js';
 
 export const GRAVITY = 200;          // composante de la gravité le long du plateau incliné
 const RAMP_G = 640;                  // gravité « verticale » ressentie sur les rampes
@@ -41,7 +42,7 @@ export class Flipper {
       if (this.a <= FLIP_REST) { this.a = FLIP_REST; this.w = 0; }
     }
   }
-  get angle() { return this.side > 0 ? this.a : Math.PI - this.a; }
+  get angle() { return (this.side > 0 ? this.a : Math.PI - this.a) + (this.rot || 0); }
   get omega() { return this.side > 0 ? this.w : -this.w; }
   get raise() { return (this.a - FLIP_REST) / (FLIP_UP - FLIP_REST); }
 }
@@ -131,6 +132,8 @@ export class World {
       d.divertS = near(desc, ...d.fromXY);
       d.joinS = near(desc, ...d.joinXY);
     }
+    // rails hors plateau des mondes : quittent une rampe en fromXY, reviennent sur le plateau
+    this.rails = (table.rails || []).map((r) => { const d = mk(r), rd = this.rampDefs.find((q) => q.id === r.from); d.divertS = near(rd.samples, ...r.fromXY); return d; });
     this.divert = {};               // rampe → rail (posé par le jeu quand le looping est allumé)
     this.magnets = (table.magnets || []).map((m) => ({ ...m, on: false, held: null }));
     this.mag = Object.fromEntries(this.magnets.map((m) => [m.id, m]));
@@ -161,6 +164,7 @@ export class World {
     this.pillar = { id: 'pillar', x: 23.5, y: 5.4, r: 0.95, e: 0.55, kind: 'post', enabled: false, h: 0 };
     this.circles.push(this.pillar);
     for (const b of table.bumpers) this.circles.push({ ...b, kind: 'bumper', e: 0.6, enabled: true });
+    preparer(this, table);
   }
 
   addSeg(a, b, o) {
@@ -170,6 +174,9 @@ export class World {
       ax: a[0], ay: a[1], bx: b[0], by: b[1], dx, dy, len2: len * len,
       nx: -dy / len, ny: dx / len, enabled: true, e: 0.3, rad: 0, ...o,
     };
+    // boîte englobante élargie : une bille plus loin ne peut pas toucher ce mur (rejet rapide, résultat identique)
+    const m = R + seg.rad + 1e-6;
+    seg.x0 = Math.min(a[0], b[0]) - m; seg.x1 = Math.max(a[0], b[0]) + m; seg.y0 = Math.min(a[1], b[1]) - m; seg.y1 = Math.max(a[1], b[1]) + m;
     this.segs.push(seg);
     return seg;
   }
@@ -292,7 +299,7 @@ export class World {
     const r = b.sky, sd = r.def;
     const p0 = rampAt(sd, r.s);
     // la lumière d'Hélios porte la bille dans les montées ; la pente l'accélère dans les descentes
-    r.v = clamp(r.v + (-RAMP_G * 0.2 * p0.th - 6) * h, 80, 135);
+    r.v = sd.v ? clamp(r.v + (-RAMP_G * 0.1 * p0.th - 2) * h, sd.v[0], sd.v[1]) : clamp(r.v + (-RAMP_G * 0.2 * p0.th - 6) * h, 80, 135);
     r.s += r.v * h;
     if (!r.sun && r.s >= sd.sunS) { r.sun = true; this.emit('skySun', { ball: b, id: sd.id }); }
     if (r.s >= sd.len && sd.rampDef) {
@@ -349,6 +356,7 @@ export class World {
     this.time += h;
     for (const f of this.flippers) f.update(h);
     if (this.disc) this.disc.angle += this.disc.omega * h;
+    if (this.meca) avancer(this, h);
     for (const b of this.balls) {
       if (b.state === 'ramp') { this.rampStep(b, h); continue; }
       if (b.state === 'tunnel') { this.tunnelStep(b, h); continue; }
@@ -369,6 +377,7 @@ export class World {
       }
       if (b.y > 6) b.rescueTried = false;
       b.vy -= GRAVITY * h;
+      if (this.meca) forces(this, b, h, GRAVITY);
       const damp = 1 - 0.05 * h;
       b.vx *= damp; b.vy *= damp;
       const sp = Math.hypot(b.vx, b.vy);
@@ -408,6 +417,7 @@ export class World {
       for (const s of this.segs) if (s.enabled) this.collideSeg(b, s);
       for (const c of this.circles) if (c.enabled) this.collideCircle(b, c);
       for (const f of this.flippers) this.collideFlipper(b, f);
+      if (this.meca && contacts(this, b)) continue;
       this.checkSensors(b);
       // gouffres ouverts
       for (const p of this.portals) {
@@ -445,7 +455,7 @@ export class World {
       }
       // bille immobile hors des flippers et du lanceur (équilibre instable) : petite secousse
       if (b.state === 'play') {
-        if (b.vx * b.vx + b.vy * b.vy < 1 && b.y > 18 && b.x < PFW) b.still = (b.still || 0) + h; else b.still = 0;
+        if (b.vx * b.vx + b.vy * b.vy < 1 && b.y > 18 && (b.x < PFW || dansMini(this, b))) b.still = (b.still || 0) + h; else b.still = 0;
         if (b.still > 0.8) { b.vx += (Math.random() < 0.5 ? -1 : 1) * (12 + Math.random() * 10); b.vy += 8; b.still = 0; }
       }
       if (b.y < -3.5) { b.state = 'gone'; this.emit('drain', { ball: b }); }
@@ -454,6 +464,7 @@ export class World {
   }
 
   collideSeg(b, s) {
+    if (b.x < s.x0 || b.x > s.x1 || b.y < s.y0 || b.y > s.y1) return;
     let t = ((b.x - s.ax) * s.dx + (b.y - s.ay) * s.dy) / s.len2;
     if (s.oneWay) {
       // portillon : ne bloque que la bille située du côté de la normale qui revient vers lui
@@ -482,7 +493,9 @@ export class World {
       const facing = nx * s.knx + ny * s.kny > 0.5;
       if (facing && speed > 10 && (this.slingCooldown[s.id] || 0) < this.time) {
         this.slingCooldown[s.id] = this.time + 0.12;
-        b.vx += s.knx * SLING_KICK; b.vy += s.kny * SLING_KICK;
+        // force un peu variable (tables à thème) : sinon la bille peut tourner sans fin entre deux élastiques et une cible
+        const k = SLING_KICK * (this.table.failJitter ? 0.86 + Math.random() * 0.28 : 1);
+        b.vx += s.knx * k; b.vy += s.kny * k;
         this.emit('sling', { id: s.id, x: cx, y: cy });
       } else if (speed > 25) this.emit('wall', { speed, x: cx, y: cy });
     } else if (s.kind === 'drop') {
@@ -596,7 +609,7 @@ export class World {
     }
     // portail d'Hadès
     const sc = T.scoop;
-    if (this.time > b.noScoopUntil && (b.x - sc.x) ** 2 + (b.y - sc.y) ** 2 < sc.r * sc.r && b.speed < 420) {
+    if (sc && this.time > b.noScoopUntil && (b.x - sc.x) ** 2 + (b.y - sc.y) ** 2 < sc.r * sc.r && b.speed < 420) {
       b.state = 'held';
       b.x = sc.x; b.y = sc.y; b.vx = 0; b.vy = 0;
       this.emit('scoop', { ball: b });
@@ -611,7 +624,7 @@ export class World {
     if (r.s >= rd.len) {
       const p = rampAt(rd, rd.len);
       const n = Math.hypot(p.tx, p.ty) || 1;
-      const v = Math.max(r.v, 60);
+      const v = Math.max(r.v, 60) * (this.table.failJitter ? 0.94 + Math.random() * 0.12 : 1);
       b.state = 'play'; b.ramp = null; b.h = 0;
       b.x = p.x; b.y = p.y; b.vx = (p.tx / n) * v * 0.6; b.vy = (p.ty / n) * v * 0.6;
       b.inside.clear();

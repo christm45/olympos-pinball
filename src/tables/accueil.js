@@ -11,7 +11,7 @@ export function choixTables(actuelle) {
   for (const t of liste) {
     const a = document.createElement('a'), q = new URLSearchParams(location.search), img = document.createElement('img'), b = document.createElement('b'), s = document.createElement('span'), ici = (actuelle ? actuelle.id : '') === t.id;
     if (t.id) q.set('table', t.id); else q.delete('table');
-    a.href = location.pathname + (q.size ? '?' + q : ''); a.style.setProperty('--c', t.accent); a.style.setProperty('--f', FONDS[t.id || 'olympe']); if (ici) { a.className = 'ici'; a.setAttribute('aria-current', 'true'); a.addEventListener('click', (e) => e.preventDefault()); }
+    a.href = location.pathname + (q.size ? '?' + q : ''); a.style.setProperty('--c', t.accent); a.style.setProperty('--f', t.fond || FONDS[t.id || 'olympe']); if (ici) { a.className = 'ici'; a.setAttribute('aria-current', 'true'); a.addEventListener('click', (e) => e.preventDefault()); }
     img.alt = ''; img.src = (t.id ? icone(ICONES_TH[t.id].logo, t.accent) : iconCanvas('zeus', 96, t.accent)).toDataURL(); b.textContent = t.titre; s.textContent = t.sous; a.append(img, b, s); $('#tables').append(a);
   }
   // Entrée ou Espace sur une carte : l'ouvrir, sans lancer une partie
@@ -24,5 +24,5 @@ export function habiller(th) {
   const r = document.documentElement.style; r.setProperty('--gold', th.metas.or); r.setProperty('--gold2', th.metas.or2); r.setProperty('--ink', th.metas.teinte);
   $('.greek').textContent = th.sur; $('.card h1').textContent = th.titre;
   const x = th.textes; $('.rules').innerHTML = `${th.presentation}<br>Six quêtes : ${th.quetes.map((q) => `<span style="color:${q.color}">${q.what.toLowerCase()}</span>`).join(', ')}. Deux quêtes ouvrent « ${x.multi.toLowerCase()} », les six mènent à « ${x.finale.toLowerCase()} ».`;
-  $('#pause .sub').textContent = th.id === 'mesa' ? 'Les moteurs tournent au ralenti…' : 'Chut… plus personne ne bouge.';
+  $('#pause .sub').textContent = th.pauseTxt ? th.pauseTxt : th.id === 'mesa' ? 'Les moteurs tournent au ralenti…' : 'Chut… plus personne ne bouge.';
 }

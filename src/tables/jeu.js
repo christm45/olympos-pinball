@@ -5,12 +5,19 @@ import { fmt } from '../game.js';
 
 const BALLS = 3, SAVE = 12;
 
+// Points de chute choisis par la table : toujours au-dessus d'un couloir de retour, jamais entre les palettes.
+export const retourManege = (T, gauche) => [gauche ? 6.5 : 40.5, 25.5, 9, 1.1];
+export const retourDeblocage = (rnd = Math.random) => [rnd() < 0.5 ? 6.5 : 40.5, 25.5, 9, 1];
+// éjection du trou : visée sur une palette ; « alterne » : une fois à gauche, une fois à droite
+export const ejection = (T, n, rnd = Math.random) => { const [x, y] = T.scoop.kick, b = T.scoop.bruit ?? 30; return [(T.scoop.alterne && n % 2 ? -x : x) + (rnd() - 0.5) * b, y]; };
+
 export class JeuTheme {
   constructor(world, table, hooks, theme) {
     Object.assign(this, { w: world, t: table, hooks, th: theme });
     this.state = 'attract'; this.timers = []; this.time = 0; this.score = 0;
     this.high = Number(localStorage.getItem(`olympos.high.${theme.id}`) || 0);
     this.plungerPull = 0; this.plungerHeld = false;
+    this.w.rescueHook = (b) => this.sauvetage(b);
     this.major = [...table.ramps.map((r) => r.id), 'orbitL', 'orbitR'];
     this.resetGame();
   }
@@ -19,14 +26,14 @@ export class JeuTheme {
     this.godProg = Object.fromEntries(GODS.map((g) => [g.id, 0])); this.godDone = Object.fromEntries(GODS.map((g) => [g.id, false]));
     this.godsCompleted = 0; this.mbReady = false; this.mbActive = false; this.ascension = false;
     this.jackpotLit = {}; this.superLit = false; this.jackpots = 0; this.extraLit = false;
-    this.moment = null; this.momentN = 0; this.rangees = 0; this.objectifs();
+    this.moment = null; this.momentN = 0; this.rangees = 0; this.sauvetages = 0; this.palier = 0; this.sauves = 0; this.objectifs();
     this.resetBall();
   }
   // les quêtes s'allongent d'un niveau à l'autre
   objectifs() { for (const g of GODS) { g.goal0 ??= g.goal; g.goal = Math.ceil(g.goal0 * (1 + 0.6 * (this.level - 1))); } }
   resetBall() {
-    if (this.w.disc) { this.w.disc.ouvert = false; this.manegeDans = 1; }
-    this.bonusMult = 1; this.lanesLit = this.t.lanes.map(() => false); this.standLit = this.t.standups.map(() => false);
+    if (this.w.disc) this.w.disc.ouvert = false; for (const p of this.w.portals) p.open = false; this.manegeDans = 1;
+    this.sauveeCetteBalle = false; this.bonusMult = 1; this.lanesLit = this.t.lanes.map(() => false); this.standLit = this.t.standups.map(() => false);
     for (const d of this.t.drops) this.w.setDrop(d.id, true);
     this.saveUntil = 0; this.saveArmed = true; this.tilted = false; this.tiltMeter = 0; this.tiltWarned = 0;
     this.combo = 0; this.lastMajor = -10; this.skillLane = -1; this.skillUntil = 0; this.doubleUntil = 0;
@@ -66,7 +73,7 @@ export class JeuTheme {
     if (this.state !== 'play') return;
     const f = this.w.flippers[side === 'L' ? 0 : 1];
     if (f.pressed === down) return;
-    f.press(down);
+    for (const q of this.w.flippers) if (q.side === f.side) q.press(down);      // flippers du haut et de la mini-table compris
     if (this.tilted) return;
     this.sfx(down ? 'flipperUp' : 'flipperDown');
     if (!down) return;
@@ -100,14 +107,29 @@ export class JeuTheme {
     // le chrono du moment s'arrête pendant que la bille est dans le trou
     if (this.moment) { if (!this.w.balls.some((b) => b.state === 'held')) this.moment.left -= dt; if (this.moment.left <= 0 || this.tilted) this.endMoment(false); }
     for (const e of this.w.takeEvents()) { const fn = this['on_' + e.type]; if (fn) fn.call(this, e); }
-    this.debloquer();
+    this.paliers(); this.debloquer();
   }
-  // filet de sécurité : des billes calées l'une contre l'autre hors des flippers et du lanceur sont remises au centre
+  // ───────── sauvetages gagnés : toutes les deux quêtes et à chaque palier de points (3 en réserve au plus) ─────────
+  seuil() { return 3000000 * 3.4 ** this.palier; }
+  paliers() { if (this.state !== 'play' || this.tilted) return; let k = 0; while (this.score >= this.seuil()) { this.palier++; k = 1; } if (k) this.gagnerSauvetage('PALIER DE POINTS'); }
+  gagnerSauvetage(pourquoi) {
+    if (this.sauvetages >= 3) { this.add(500000); return; }
+    this.sauvetages++; const s = this.th.sauvetage; this.after(1.4, () => { if (this.state !== 'play') return; this.msg('SAUVETAGE GAGNÉ', s.qui, { dur: 2.2, style: 'flash' }); this.title('SAUVETAGE GAGNÉ', `${pourquoi} · ${s.qui}`, '#8affc0'); this.sfx('extraBall'); this.fx('sauvetageGagne', { n: this.sauvetages }); });
+  }
+  // la dernière bille va tomber : un personnage de la table vient la chercher
+  sauvetage(b) {
+    if (this.state !== 'play' || this.tilted || this.endingBall || this.sauvetages < 1 || this.saveUntil > this.time || this.ballsInPlay() > 1 || this.sauveeCetteBalle) return false;
+    this.sauvetages--; this.sauves++; this.sauveeCetteBalle = true;      // une fois par bille : une partie doit pouvoir se perdre
+    const s = this.th.sauvetage, cote = b.x < 23.5 ? 6.5 : 40.5; let fini = false;
+    const fin = () => { if (fini) return; fini = true; b.rescueTo = null; if (this.state !== 'play') return; this.saveUntil = Math.max(this.saveUntil, this.time + 7); this.w.hop(b, cote, 25.5, 2, 0.35); this.sfx('land'); };
+    this.msg(s.titre, 'LA BILLE EST SAUVÉE', { dur: 3, style: 'flash' }); this.title(s.titre, s.sous, s.couleur, { small: true }); this.sfx('sauvetage'); this.fx('sauvetage', { ball: b, cote, fin }); this.after(this.sansVue ? 1 : 6, fin); return true;
+  }
+  // filet de sécurité : des billes calées l'une contre l'autre hors des flippers et du lanceur sont reposées dans un couloir de retour
   debloquer() {
-    const tir = this.w.ballsInShooter(), haut = this.w.flippers.some((f) => f.pressed);
+    const tir = this.w.ballsInShooter(), haut = this.w.flippers.some((f) => f.pressed), pres = (b) => this.w.flippers.some((f) => Math.abs(b.x - f.x) < 10 && Math.abs(b.y - f.y) < 7);
     for (const b of this.w.balls) {
-      const c = b.cale; if (b.state !== 'play' || tir.includes(b) || (haut && b.y < 20) || !c || Math.hypot(b.x - c.x, b.y - c.y) > 1.2) { b.cale = { x: b.x, y: b.y, t: this.time }; continue; }
-      if (this.time - c.t > 5) { b.cale = null; this.debloquees = (this.debloquees || 0) + 1; this.w.hop(b, 23.5 + (Math.random() - 0.5) * 6, 52, 7, 0.9); this.sfx('kickback', { id: 'kbL' }); }
+      const c = b.cale; if (b.state !== 'play' || tir.includes(b) || (haut && pres(b)) || !c || Math.hypot(b.x - c.x, b.y - c.y) > 1.2) { b.cale = { x: b.x, y: b.y, t: this.time }; continue; }
+      if (this.time - c.t > 5) { b.cale = null; this.debloquees = (this.debloquees || 0) + 1; this.w.hop(b, ...retourDeblocage()); this.sfx('kickback', { id: 'kbL' }); }
     }
   }
 
@@ -194,14 +216,22 @@ export class JeuTheme {
   // après un film : la bille revient au ralenti, protégée le temps de la reprendre en main
   apresFilm() { this.saveUntil = Math.max(this.saveUntil, this.time + 9); this.dernierFilm = this.time; this.msg('PRÊT ?', 'LA BILLE REVIENT', { dur: 1.6, style: 'flash' }); }
 
-  // ───────── le manège : s'ouvre tous les trois tirs, la bille fait ses tours puis redescend vers un flipper ─────────
-  ouvrirManege() { const D = this.w.disc; if (!D || D.ouvert || this.mbActive || this.moment) return; if (--this.manegeDans <= 0) { D.ouvert = true; this.msg('MANÈGE OUVERT', 'VISE LE CENTRE', { dur: 1.8, style: 'flash' }); this.sfx('mult'); } }
+  // ───────── le secret de la table : manège, bassin ou tourbillon (disque), terrier ou trou de ver (galerie) ─────────
+  // s'ouvre tous les trois tirs ; le disque garde la bille le temps de quelques tours puis la repose vers un flipper
+  ouvrirManege() {
+    const D = this.w.disc || this.w.portals[0], x = this.th.textes, ouvert = D && (D.ouvert || D.open); if (!D || ouvert || this.mbActive || this.moment) return;
+    if (--this.manegeDans <= 0) { if (this.w.disc) D.ouvert = true; else D.open = true; this.msg(x.secretOuvert || 'MANÈGE OUVERT', x.secretOu || 'VISE LE CENTRE', { dur: 1.8, style: 'flash' }); this.sfx('mult'); }
+  }
+  secretOuvert() { const D = this.w.disc; return D ? !!D.ouvert : this.w.portals.some((p) => p.open); }
+  butin() { const x = this.th.textes, v = 250000 * (1 + (this.manegeN || 0)); this.manegeDans = 3; this.add(v); this.msg(x.secretMot || 'EN SELLE !', fmt(v * this.level), { dur: 3, style: 'flash' }); this.title(x.secret || 'LE MANÈGE', fmt(v * this.level), this.th.accent); this.progress('orbits', 1); }
   on_manege(e) {
-    const b = e.ball, retour = () => { const g = (this.manegeN = (this.manegeN || 0) + 1) % 2; this.after(0.02, () => { if (b.state === 'held') { this.w.hop(b, g ? 6.5 : this.t.ramps.length ? 40.5 : 40.5, 25.5, 9, 1.1); this.sfx('kickback', { id: 'kbL' }); } }); };
-    if (this.tilted || this.mbActive || this.moment) { this.w.eject(b, (Math.random() - 0.5) * 60, 150); return; }
-    this.manegeDans = 3; const v = 250000 * (1 + (this.manegeN || 0)); this.add(v); this.msg('EN SELLE !', fmt(v * this.level), { dur: 3, style: 'flash' }); this.title('LE MANÈGE', fmt(v * this.level), this.th.accent); this.sfx('manege'); this.progress('orbits', 1);
+    const b = e.ball, retour = () => { const g = (this.manegeN = (this.manegeN || 0) + 1) % 2; this.after(0.02, () => { if (b.state === 'held') { this.w.hop(b, ...retourManege(this.t, g)); this.sfx('kickback', { id: 'kbL' }); } }); };
+    if (this.tilted || this.mbActive || this.moment) { retour(); return; }
+    this.butin(); this.sfx('manege');
     this.manegeFin = this.time; this.fx('manege', { ball: b, fin: retour }); if (this.sansVue) retour();
   }
+  on_portalIn(e) { for (const p of this.w.portals) p.open = false; this.sfx('portalIn'); this.fx('portalIn', e); if (this.tilted) return; this.butin(); this.manegeN = (this.manegeN || 0) + 1; }
+  on_portalOut(e) { this.sfx('portalOut'); this.fx('portalOut', e); }
 
   on_scoop(e) {
     const ball = e.ball; let hold = 1.1;
@@ -217,7 +247,7 @@ export class JeuTheme {
       else if (!this.moment && !this.mbActive) { hold = 2; this.startMoment(); }
       else this.msg(this.th.textes.scoop, fmt(75000 * this.level), { dur: 1.2 });
     }
-    this.after(hold, () => { const [kx, ky] = this.t.scoop.kick; this.w.eject(ball, kx + (Math.random() - 0.5) * 30, ky); this.sfx('kick'); this.fx('eject'); });
+    this.after(hold, () => { if (this.t.scoop.saut) { this.w.hop(ball, ...retourDeblocage()); this.sfx('kick'); this.fx('eject', { ball }); return; } this.w.eject(ball, ...ejection(this.t, (this.ejectN = (this.ejectN || 0) + 1))); this.sfx('kick'); this.fx('eject'); });
   }
 
   // ───────── le moment de la table : N étapes à franchir avant la fin du chrono ─────────
@@ -268,6 +298,7 @@ export class JeuTheme {
     if (this.godDone[q] || this.godProg[q] < g.goal) return;
     this.godDone[q] = true; const k = ++this.godsCompleted, v = 250000 * k; this.add(v);
     this.msg(g.name, fmt(v * this.level), { dur: 2.4, style: 'flash', color: g.color }); this.title(g.name, g.gagne, g.color); this.sfx('god', { god: q }); this.fx('god', { god: q });
+    if (k % 2 === 0) this.gagnerSauvetage(`${k} QUÊTES`);
     const x = this.th.textes;
     if (k === GODS.length) { this.ascension = true; this.mbReady = true; this.after(2.5, () => this.msg(x.finale, x.superOu, { dur: 3, style: 'flash' })); }
     else if (k === 2 || k === 4) { this.mbReady = true; this.after(2.5, () => this.msg(x.multi, x.superOu, { dur: 2.8, style: 'flash' })); }
@@ -305,6 +336,8 @@ export class JeuTheme {
   lamp(id) {
     if (this.state !== 'play') return 4;
     const quete = (q) => (this.godDone[q] ? 0 : this.godProg[q] >= GOD[q].goal - 1 ? 2 : 1);
+    if (id === 'save' && this.sauvetages && this.saveUntil <= this.time) return 1;
+    if (id.startsWith('sauv')) return this.sauvetages >= Number(id.slice(4)) ? 1 : 0;
     if (id.startsWith('god_')) return this.godDone[id.slice(4)] ? 1 : 0;
     if (id.startsWith('arrow_')) {
       const s = id.slice(6);
@@ -317,6 +350,7 @@ export class JeuTheme {
     if (id.startsWith('mult')) return this.bonusMult >= Number(id.slice(4)) ? 1 : 0;
     if (id.startsWith('etape')) return this.moment ? (this.moment.n >= Number(id.slice(5)) ? 1 : this.moment.n >= Number(id.slice(5)) - 1 ? 3 : 0) : 0;
     if (id === 'save') return this.saveUntil > this.time ? (this.saveUntil - this.time < 3 ? 3 : 1) : this.saveArmed ? 1 : 0;
+    if (id === 'secret') return this.secretOuvert() ? 3 : 0;
     if (id === 'mb' && this.w.disc && this.w.disc.ouvert) return 3;
     if (id === 'mb') return this.mbReady ? 3 : this.mbActive ? 2 : 0;
     if (id === 'extra') return this.extraLit ? 2 : this.extraBalls > 0 ? 1 : 0;

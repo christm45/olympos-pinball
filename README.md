@@ -1,14 +1,30 @@
 # OLYMPOS — le flipper des dieux
 
-Flipper 3D en Three.js sur le thème des dieux de l'Olympe. Tout est généré par le code :
-pas d'image ni de son externes, et le jeu fonctionne hors ligne.
+Huit flippers 3D en Three.js dans un seul fichier, jouables hors ligne. Musiques et sons sont générés par le code ;
+les lieux, matières et objets photographiés viennent de [Poly Haven](https://polyhaven.com) (CC0).
 
 ## ▶ [Jouer en ligne](https://christm45.github.io/olympos-pinball/)
 
 Dans n'importe quel navigateur récent (Chrome, Edge, Firefox, Safari) avec WebGL 2, sur PC, Mac, tablette ou téléphone.
 La qualité graphique s'adapte toute seule à la machine pour rester à 60 images/s.
 
-**Hors ligne :** télécharger [`index.html`](index.html) (un seul fichier d'environ 1 Mo, three.js inclus) et l'ouvrir d'un double-clic.
+**Hors ligne :** télécharger [`index.html`](index.html) (un seul fichier d'environ 12 Mo, three.js inclus) et l'ouvrir d'un double-clic.
+
+## Huit tables
+
+| Table | Adresse | Mécanismes propres |
+|---|---|---|
+| Olympos | [jouer](https://christm45.github.io/olympos-pinball/) | dieux, portails, sauvetages divins |
+| Turbo Mesa | [jouer](https://christm45.github.io/olympos-pinball/?table=mesa) | circuit dans la ville |
+| Minuit au grenier | [jouer](https://christm45.github.io/olympos-pinball/?table=grenier) | manège central, petit train |
+| La folle ferme | [jouer](https://christm45.github.io/olympos-pinball/?table=ferme) | ailes de moulin, moutons mobiles, quatre saisons, spirale du silo |
+| Zoo en folie | [jouer](https://christm45.github.io/olympos-pinball/?table=zoo) | trompe qui saisit la bille, crocodile, flipper du haut, grand python |
+| Cap Corail | [jouer](https://christm45.github.io/olympos-pinball/?table=caraibes) | canon orientable, galion à couler, marée, volcan |
+| Station Comète | [jouer](https://christm45.github.io/olympos-pinball/?table=espace) | astéroïdes, fusée habitée par la bille, mini-table sur la Lune |
+| Nuit foraine | [jouer](https://christm45.github.io/olympos-pinball/?table=fete) | autos tamponneuses, marteau, grande roue, deux montagnes russes |
+
+
+Sur chaque table, un personnage vient rattraper la bille quand un sauvetage a été gagné (quêtes ou paliers de points).
 
 ## Commandes
 | Touche | Action |
@@ -173,13 +189,3 @@ node tests/shot.mjs <dossier> '<json>'  # captures dans Chrome headless
 Jeu : [CC BY-NC 4.0](LICENSE), christm45. three.js (MIT) et la police Cinzel (SIL OFL 1.1) gardent leur licence :
 voir [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-## Trois tables (2026-12-28)
-
-Choix par les cartes de l'écran titre, ou par l'adresse : [Olympe](https://christm45.github.io/olympos-pinball/), [Turbo Mesa](https://christm45.github.io/olympos-pinball/?table=mesa), [Minuit au grenier](https://christm45.github.io/olympos-pinball/?table=grenier).
-
-- **Turbo Mesa** : flipper de course, univers original. Voitures sur les bords du plateau, et grand circuit hors table (looping, saut derrière le fronton, hélice, tunnel de néon).
-- **Minuit au grenier** : jouets, univers original. Au centre, un manège : il s'ouvre tous les trois tirs, la bille monte à bord, fait ses tours, puis est reposée vers un flipper.
-- **Films** (`src/tables/films.js`) : le plateau est figé pendant un film, puis le temps repart en douceur (« PRÊT ? ») avec 9 s de balle sauvée. La touche du lanceur abrège. Après une rampe : un film au plus toutes les 22 s, jamais en multibille.
-- Sur l'Olympe, les rampes suivies par la caméra passent au ralenti, et le temps s'arrête presque pendant le retour de la caméra (`View.garde()`).
-- Code : `src/tables/` (plans, règles `jeu.js`, thèmes, peintures, modèles, `course.js`, `manege.js`, `vue.js`, `sons.js`) ; `src/fxbatch.js` regroupe les effets en peu d'appels de dessin.
-- Bancs : `node tests/sim_tables.mjs [mesa|grenier]` (fuites, billes coincées), `partie_tables.mjs` (parties complètes), `duree_bille.mjs` (durée de vie et sorties d'une bille), `charge_fx.mjs` (tous les effets à la fois ; `Q=`, `FREIN=4`).

@@ -1,4 +1,5 @@
 // Point d'entrée : assemble physique, règles, son, afficheur, rendu et commandes.
+import { realisme } from './realisme.js';
 import { buildTable, GODS, GOD } from './table.js';
 import { World } from './physics.js';
 import { Game, fmt } from './game.js';
@@ -8,8 +9,9 @@ import { View } from './render.js';
 import { iconCanvas, ICONES } from './art.js';
 import { loadScores, rankOf, addScore, lastName, rememberName, tableScores } from './scores.js';
 import { THEMES, activer } from './tables/themes.js';
-import { JeuTheme } from './tables/jeu.js';
+import { creerJeu } from './tables/mondes/regles.js';
 import { VueTheme } from './tables/vue.js';
+import { VueMonde, MONDES } from './tables/mondes/vue_monde.js';
 import { SonTheme } from './tables/sons.js';
 import { ICONES_TH } from './tables/peintures.js';
 import { habiller, choixTables } from './tables/accueil.js';
@@ -33,8 +35,8 @@ const hooks = {
   dmd,
   onGameOver: (record) => setTimeout(() => endOfGame(record), 3500),
 };
-const game = th ? new JeuTheme(world, table, hooks, th) : new Game(world, table, hooks);
-view = new (th ? VueTheme : View)($('stage'), table, world, game, th);
+const game = th ? creerJeu(world, table, hooks, th) : new Game(world, table, hooks);
+view = new (!th ? View : MONDES[th.id] ? VueMonde : VueTheme)($('stage'), table, world, game, th);
 view.onThunder = () => sound.play('zap');
 view.onSound = (n, o) => sound.play(n, o);
 window.__olympos = {
@@ -56,7 +58,7 @@ for (const g of GODS) {
   $('gods').appendChild(el);
   godEls[g.id] = el;
 }
-if (!th) { const rs = document.createElement('div'); rs.id = 'rescueHud'; $('gods').appendChild(rs); }
+{ const rs = document.createElement('div'); rs.id = 'rescueHud'; $('gods').appendChild(rs); }
 // le DOM n'est touché que si une valeur change (chaque écriture relance style et mise en page)
 const hudLast = {};
 const changed = (k, v) => hudLast[k] !== v && ((hudLast[k] = v), true);
@@ -68,8 +70,8 @@ function updateHud() {
     if (changed('d' + g.id, !!game.godDone[g.id])) el.classList.toggle('done', !!game.godDone[g.id]);
   }
   if (changed('level', game.level)) $('level').textContent = game.level > 1 ? `NIVEAU ${game.level}` : '';
-  const n = game.state === 'play' ? game.rescues || 0 : 0, rs = $('rescueHud');
-  if (rs && changed('rescues', n)) { rs.innerHTML = `<b>SAUVETAGE DIVIN</b><span>${'✦'.repeat(n) || '—'}</span>`; rs.classList.toggle('on', n > 0); }
+  const n = game.state === 'play' ? (th ? game.sauvetages : game.rescues) || 0 : 0, rs = $('rescueHud');
+  if (rs && changed('rescues', n)) { rs.innerHTML = `<b>${th ? 'SAUVETAGES' : 'SAUVETAGE DIVIN'}</b><span>${'✦'.repeat(n) || '—'}</span>`; rs.classList.toggle('on', n > 0); }
 }
 
 // ───────────────────────── afficheur au repos ─────────────────────────
@@ -373,6 +375,7 @@ showTitle();
 // réactive) ; la boucle d'affichage démarre quand tout est prêt (20 s au plus)
 (async () => {
   await new Promise((r) => setTimeout(r, 30));
+  try { await realisme(view); } catch (e) { console.error('réalisme', e); }
   try { if (!/nofusion/.test(location.search)) view.optimize(); } catch (e) { console.error('fusion', e); }
   try { await view.precompile(); } catch (e) { console.error('précompilation', e); }
   view.uploadFx();

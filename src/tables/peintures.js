@@ -17,9 +17,21 @@ function contour(c, txt, x, y, taille, fond, bord, ep = 0.16, police = GRAS) {
 function etoile(c, x, y, r, n = 5, k = 0.45) { c.beginPath(); for (let i = 0; i < n * 2; i++) { const a = -Math.PI / 2 + (i * Math.PI) / n, q = i % 2 ? r * k : r; c.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } c.closePath(); }
 function damier(c, x, y, w, h, n, m, a = '#fff', b = '#15131c') { for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { c.fillStyle = (i + j) % 2 ? a : b; c.fillRect(x + (i * w) / n, y + (j * h) / m, w / n + 0.5, h / m + 0.5); } }
 
+export { TAU, GRAS, MAIN, alea, toile, mel, poly, rond, contour, etoile, damier };
+
 // ───────────────────────── icônes (taille ≈ 1, centrées) ─────────────────────────
 const trou = (c, fn) => { c.globalCompositeOperation = 'destination-out'; fn(); c.globalCompositeOperation = 'source-over'; };
 export const ICONES_TH = {
+  fete: {
+    bumpers(c) { c.beginPath(); c.ellipse(0, 0.16, 0.5, 0.25, 0, 0, TAU); c.fill(); c.fillRect(-0.3, -0.16, 0.3, 0.3); c.fillRect(-0.34, -0.5, 0.05, 0.5); trou(c, () => { rond(c, 0.12, 0, 0.1); c.fill(); }); },
+    rampA(c) { c.lineWidth = 0.1; c.beginPath(); c.moveTo(-0.5, 0.42); c.lineTo(-0.1, 0.42); c.stroke(); rond(c, 0, 0.02, 0.38); c.stroke(); c.beginPath(); c.moveTo(0.02, 0.42); c.lineTo(0.5, 0.42); c.stroke(); c.fillRect(-0.14, -0.3, 0.28, 0.16); },
+    rampB(c) { c.beginPath(); c.ellipse(-0.05, -0.12, 0.42, 0.17, 0.35, 0, TAU); c.fill(); c.lineWidth = 0.09; for (const y of [0.24, 0.43]) { c.beginPath(); for (let i = 0; i <= 20; i++) c.lineTo(-0.5 + i * 0.05, y + Math.sin(i * 0.95) * 0.06); c.stroke(); } },
+    orbits(c) { for (const [x, y, r] of [[-0.36, 0.14, 0.15], [-0.12, 0, 0.16], [0.13, 0.08, 0.16], [0.36, -0.1, 0.19]]) { rond(c, x, y, r); c.fill(); } c.lineWidth = 0.04; c.beginPath(); c.moveTo(0.36, -0.2); c.lineTo(0.28, -0.46); c.moveTo(0.4, -0.2); c.lineTo(0.5, -0.44); c.stroke(); },
+    drops(c) { c.beginPath(); c.ellipse(-0.06, 0.18, 0.4, 0.23, 0, 0, TAU); c.fill(); rond(c, 0.2, -0.16, 0.21); c.fill(); poly(c, [[0.36, -0.22], [0.56, -0.12], [0.36, -0.06]]); c.fill(); trou(c, () => { rond(c, 0.24, -0.22, 0.05); c.fill(); }); },
+    stands(c) { c.beginPath(); c.ellipse(0, -0.14, 0.3, 0.36, 0, 0, TAU); c.fill(); poly(c, [[0, 0.18], [0.08, 0.3], [-0.08, 0.3]]); c.fill(); c.lineWidth = 0.04; c.beginPath(); c.moveTo(0, 0.3); c.quadraticCurveTo(0.12, 0.4, 0, 0.52); c.stroke(); },
+    scoop(c) { c.beginPath(); c.arc(0, -0.06, 0.38, Math.PI, 0); c.lineTo(0.38, 0.46); for (let i = 0; i < 4; i++) c.lineTo(0.28 - i * 0.19, i % 2 ? 0.46 : 0.32); c.lineTo(-0.38, 0.46); c.fill(); trou(c, () => { for (const x of [-0.14, 0.14]) { rond(c, x, -0.08, 0.08); c.fill(); } }); },
+    logo(c) { c.lineWidth = 0.06; rond(c, 0, -0.08, 0.36); c.stroke(); for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU, x = Math.cos(a) * 0.36, y = -0.08 + Math.sin(a) * 0.36; c.beginPath(); c.moveTo(0, -0.08); c.lineTo(x, y); c.lineWidth = 0.03; c.stroke(); rond(c, x, y, 0.075); c.fill(); } c.lineWidth = 0.06; c.beginPath(); c.moveTo(-0.22, 0.5); c.lineTo(0, -0.08); c.lineTo(0.22, 0.5); c.stroke(); },
+  },
   mesa: {
     bumpers(c) { rond(c, 0, 0, 0.46); c.fill(); trou(c, () => { rond(c, 0, 0, 0.22); c.fill(); c.lineWidth = 0.05; for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU; c.beginPath(); c.moveTo(Math.cos(a) * 0.36, Math.sin(a) * 0.36); c.lineTo(Math.cos(a) * 0.5, Math.sin(a) * 0.5); c.stroke(); } }); rond(c, 0, 0, 0.09); c.fill(); },
     rampA(c) { poly(c, [[-0.5, 0.42], [0.18, 0.42], [0.18, 0.02]]); c.fill(); c.lineWidth = 0.09; c.beginPath(); c.arc(0.1, 0.2, 0.52, Math.PI * 1.05, Math.PI * 1.72); c.stroke(); poly(c, [[0.24, -0.42], [0.5, -0.14], [0.14, -0.1]]); c.fill(); },
@@ -39,6 +51,46 @@ export const ICONES_TH = {
     stands(c) { c.beginPath(); c.ellipse(0, -0.2, 0.42, 0.14, 0, 0, TAU); c.fill(); poly(c, [[-0.42, -0.12], [0.42, -0.12], [0.42, 0.34], [-0.42, 0.34]]); c.fill(); trou(c, () => { c.lineWidth = 0.05; c.beginPath(); for (let i = 0; i <= 6; i++) c.lineTo(-0.42 + i * 0.14, i % 2 ? 0.28 : -0.02); c.stroke(); }); c.lineWidth = 0.06; c.beginPath(); c.moveTo(-0.4, -0.5); c.lineTo(-0.05, -0.24); c.moveTo(0.4, -0.5); c.lineTo(0.05, -0.24); c.stroke(); },
     scoop(c) { c.beginPath(); c.moveTo(-0.45, -0.08); c.quadraticCurveTo(-0.4, -0.42, 0, -0.42); c.quadraticCurveTo(0.4, -0.42, 0.45, -0.08); c.closePath(); c.fill(); c.fillRect(-0.45, -0.03, 0.9, 0.42); trou(c, () => { rond(c, 0, 0.08, 0.08); c.fill(); }); },
     logo(c) { rond(c, 0, 0, 0.44); c.fill(); trou(c, () => { rond(c, 0.2, -0.1, 0.36); c.fill(); }); etoile(c, 0.2, -0.08, 0.17); c.fill(); },
+  },
+  ferme: {
+    bumpers(c) { poly(c, [[-0.13, -0.05], [0.13, -0.05], [0.22, 0.5], [-0.22, 0.5]]); c.fill(); c.save(); c.translate(0, -0.1); c.rotate(0.5); for (let i = 0; i < 4; i++) { c.rotate(Math.PI / 2); c.fillRect(0.06, -0.02, 0.42, 0.05); c.fillRect(0.14, 0.03, 0.34, 0.13); } c.restore(); },
+    rampA(c) { c.lineWidth = 0.09; c.beginPath(); c.moveTo(-0.22, 0.5); c.lineTo(-0.12, -0.5); c.moveTo(0.22, 0.5); c.lineTo(0.12, -0.5); for (let i = 0; i < 4; i++) { const y = 0.32 - i * 0.22; c.moveTo(-0.24 + i * 0.02, y); c.lineTo(0.24 - i * 0.02, y); } c.stroke(); },
+    rampB(c) { c.fillRect(-0.24, -0.26, 0.48, 0.74); c.beginPath(); c.arc(0, -0.26, 0.24, Math.PI, 0); c.fill(); trou(c, () => { for (let i = 0; i < 4; i++) c.fillRect(-0.24, -0.2 + i * 0.18, 0.48, 0.045); }); c.lineWidth = 0.06; c.beginPath(); c.ellipse(0, 0.12, 0.44, 0.13, -0.25, 0, TAU); c.stroke(); },
+    orbits(c) { c.lineWidth = 0.1; rond(c, -0.22, 0.2, 0.24); c.stroke(); rond(c, 0.32, 0.31, 0.13); c.stroke(); c.fillRect(-0.05, -0.1, 0.5, 0.26); c.fillRect(-0.42, -0.44, 0.4, 0.08); c.fillRect(-0.38, -0.4, 0.06, 0.38); c.fillRect(-0.09, -0.4, 0.06, 0.38); c.fillRect(0.28, -0.36, 0.07, 0.28); },
+    drops(c) { c.beginPath(); c.ellipse(0, 0.06, 0.33, 0.44, 0, 0, TAU); c.fill(); trou(c, () => { c.lineWidth = 0.05; c.beginPath(); c.moveTo(-0.34, 0.08); for (let i = 1; i < 7; i++) c.lineTo(-0.34 + i * 0.113, i % 2 ? -0.05 : 0.1); c.stroke(); }); },
+    stands(c) { poly(c, [[-0.2, -0.12], [0.2, -0.12], [0.02, 0.5], [-0.04, 0.5]]); c.fill(); c.lineWidth = 0.09; c.beginPath(); for (const x of [-0.22, 0, 0.22]) { c.moveTo(0, -0.14); c.lineTo(x, -0.48); } c.stroke(); },
+    scoop(c) { c.lineWidth = 0.1; c.strokeRect(-0.38, -0.2, 0.76, 0.66); c.beginPath(); c.moveTo(-0.5, -0.16); c.lineTo(0, -0.5); c.lineTo(0.5, -0.16); c.moveTo(-0.34, -0.16); c.lineTo(0.34, 0.42); c.moveTo(0.34, -0.16); c.lineTo(-0.34, 0.42); c.stroke(); },
+    logo(c) { for (const [x, y, r] of [[-0.2, 0, 0.24], [0.08, -0.12, 0.25], [0.02, 0.14, 0.24], [0.4, -0.14, 0.15]]) { rond(c, x, y, r); c.fill(); } c.fillRect(-0.24, 0.2, 0.09, 0.28); c.fillRect(0.08, 0.2, 0.09, 0.28); trou(c, () => { rond(c, 0.43, -0.17, 0.035); c.fill(); }); },
+  },
+  zoo: {
+    bumpers(c) { c.beginPath(); c.ellipse(-0.1, -0.16, 0.3, 0.28, 0, 0, TAU); c.fill(); c.beginPath(); c.ellipse(-0.36, -0.12, 0.14, 0.26, 0, 0, TAU); c.fill(); c.lineWidth = 0.15; c.beginPath(); c.moveTo(0.06, -0.06); c.quadraticCurveTo(0.12, 0.44, 0.34, 0.34); c.quadraticCurveTo(0.46, 0.26, 0.42, 0.12); c.stroke(); trou(c, () => { rond(c, -0.02, -0.24, 0.045); c.fill(); }); },
+    rampA(c) { c.lineWidth = 0.09; c.beginPath(); c.moveTo(-0.44, -0.46); c.bezierCurveTo(-0.3, 0.5, 0.3, 0.5, 0.44, -0.46); c.stroke(); for (const [x, y, a] of [[-0.3, 0.02, -0.6], [0, 0.28, 0.2], [0.3, 0.02, 0.7]]) { c.save(); c.translate(x, y); c.rotate(a); c.beginPath(); c.ellipse(0, 0.16, 0.09, 0.2, 0, 0, TAU); c.fill(); c.restore(); } },
+    rampB(c) { c.lineWidth = 0.15; c.beginPath(); c.moveTo(-0.46, 0.36); c.bezierCurveTo(-0.1, 0.62, 0.1, 0.1, -0.2, 0.04); c.bezierCurveTo(-0.6, -0.1, -0.2, -0.56, 0.16, -0.3); c.stroke(); c.beginPath(); c.ellipse(0.26, -0.24, 0.2, 0.14, 0.4, 0, TAU); c.fill(); trou(c, () => { rond(c, 0.27, -0.29, 0.035); c.fill(); }); c.lineWidth = 0.03; c.beginPath(); c.moveTo(0.42, -0.14); c.lineTo(0.54, -0.04); c.stroke(); },
+    orbits(c) { c.fillRect(-0.48, -0.12, 0.96, 0.32); c.fillRect(-0.34, -0.42, 0.6, 0.07); for (const x of [-0.32, -0.06, 0.2]) c.fillRect(x, -0.4, 0.05, 0.32); for (const x of [-0.27, 0.27]) { rond(c, x, 0.26, 0.17); c.fill(); trou(c, () => { rond(c, x, 0.26, 0.07); c.fill(); }); } },
+    drops(c) { for (let i = 0; i < 4; i++) c.fillRect(-0.44 + i * 0.253, -0.44, 0.12, 0.9); c.fillRect(-0.5, -0.24, 1, 0.11); c.fillRect(-0.5, 0.16, 1, 0.11); },
+    stands(c) { c.beginPath(); c.arc(-0.12, -0.18, 0.56, 0.1, Math.PI * 0.72); c.arc(-0.06, -0.34, 0.47, Math.PI * 0.72, 0.1, true); c.fill(); },
+    scoop(c) { c.beginPath(); c.moveTo(-0.5, 0.45); c.quadraticCurveTo(-0.5, -0.46, 0, -0.46); c.quadraticCurveTo(0.5, -0.46, 0.5, 0.45); c.fill(); trou(c, () => { c.beginPath(); c.moveTo(-0.27, 0.46); c.quadraticCurveTo(-0.27, -0.14, 0, -0.14); c.quadraticCurveTo(0.27, -0.14, 0.27, 0.46); c.fill(); }); for (const x of [-0.09, 0.09]) { rond(c, x, 0.16, 0.05); c.fill(); } },
+    logo(c) { c.beginPath(); c.ellipse(0, 0.18, 0.28, 0.24, 0, 0, TAU); c.fill(); for (const [x, y] of [[-0.36, -0.08], [-0.13, -0.32], [0.13, -0.32], [0.36, -0.08]]) { c.beginPath(); c.ellipse(x, y, 0.11, 0.15, x * 0.8, 0, TAU); c.fill(); } },
+  },
+  caraibes: {
+    bumpers(c) { c.beginPath(); c.moveTo(-0.48, 0.14); c.lineTo(0.48, 0.14); c.quadraticCurveTo(0.36, 0.48, 0.2, 0.46); c.lineTo(-0.26, 0.46); c.closePath(); c.fill(); c.fillRect(-0.03, -0.5, 0.06, 0.62); poly(c, [[0.07, -0.44], [0.44, 0.06], [0.07, 0.06]]); c.fill(); poly(c, [[-0.07, -0.36], [-0.38, 0.06], [-0.07, 0.06]]); c.fill(); },
+    rampA(c) { c.beginPath(); c.moveTo(-0.5, 0.44); c.bezierCurveTo(-0.4, -0.3, 0.1, -0.62, 0.42, -0.14); c.bezierCurveTo(0.2, -0.3, 0, -0.1, 0.14, 0.12); c.bezierCurveTo(0.24, 0.3, 0.42, 0.3, 0.5, 0.26); c.lineTo(0.5, 0.44); c.fill(); },
+    rampB(c) { poly(c, [[-0.5, 0.48], [-0.16, -0.12], [0.16, -0.12], [0.5, 0.48]]); c.fill(); trou(c, () => { c.lineWidth = 0.06; c.beginPath(); c.moveTo(0, -0.12); c.lineTo(-0.04, 0.12); c.lineTo(0.06, 0.3); c.stroke(); }); for (const [x, y, r] of [[-0.16, -0.32, 0.09], [0.04, -0.42, 0.11], [0.2, -0.28, 0.07]]) { rond(c, x, y, r); c.fill(); } },
+    orbits(c) { c.lineWidth = 0.1; rond(c, 0, 0, 0.27); c.stroke(); for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU; c.beginPath(); c.moveTo(0, 0); c.lineTo(Math.cos(a) * 0.48, Math.sin(a) * 0.48); c.lineWidth = 0.06; c.stroke(); } rond(c, 0, 0, 0.1); c.fill(); },
+    drops(c) { c.beginPath(); c.moveTo(-0.27, -0.46); c.quadraticCurveTo(-0.46, 0, -0.27, 0.46); c.lineTo(0.27, 0.46); c.quadraticCurveTo(0.46, 0, 0.27, -0.46); c.fill(); trou(c, () => { c.fillRect(-0.5, -0.27, 1, 0.07); c.fillRect(-0.5, 0.2, 1, 0.07); }); },
+    stands(c) { c.beginPath(); c.moveTo(-0.12, 0.42); c.lineTo(0.12, 0.42); c.lineTo(0.46, -0.1); c.quadraticCurveTo(0.3, -0.46, 0, -0.46); c.quadraticCurveTo(-0.3, -0.46, -0.46, -0.1); c.fill(); trou(c, () => { c.lineWidth = 0.045; c.beginPath(); for (const x of [-0.26, -0.09, 0.09, 0.26]) { c.moveTo(x * 0.25, 0.36); c.lineTo(x, -0.36); } c.stroke(); }); },
+    scoop(c) { c.beginPath(); c.moveTo(-0.46, -0.06); c.quadraticCurveTo(-0.44, -0.44, 0, -0.44); c.quadraticCurveTo(0.44, -0.44, 0.46, -0.06); c.fill(); c.fillRect(-0.46, 0, 0.92, 0.42); trou(c, () => { rond(c, 0, 0.12, 0.09); c.fill(); c.fillRect(-0.03, 0.12, 0.06, 0.18); }); },
+    logo(c) { c.lineWidth = 0.1; c.beginPath(); c.moveTo(-0.08, 0.5); c.quadraticCurveTo(-0.08, 0.1, 0.08, -0.16); c.stroke(); for (const [a, l] of [[-2.9, 0.44], [-2.2, 0.36], [-0.9, 0.36], [-0.2, 0.42], [0.5, 0.36], [2.6, 0.36]]) { c.save(); c.translate(0.08, -0.16); c.rotate(a); c.beginPath(); c.ellipse(l * 0.55, 0, l * 0.58, 0.075, 0, 0, TAU); c.fill(); c.restore(); } },
+  },
+  espace: {
+    bumpers(c) { rond(c, 0, 0, 0.29); c.fill(); c.lineWidth = 0.08; c.beginPath(); c.ellipse(0, 0, 0.5, 0.15, -0.4, -0.25, Math.PI + 0.25); c.stroke(); },
+    rampA(c) { for (let i = 0; i < 3; i++) { const y = -0.4 + i * 0.3; poly(c, [[-0.36, y + 0.28], [0, y], [0.36, y + 0.28], [0.36, y + 0.42], [0, y + 0.14], [-0.36, y + 0.42]]); c.fill(); } },
+    rampB(c) { c.lineWidth = 0.1; for (const s of [0, Math.PI]) { c.beginPath(); for (let i = 0; i <= 20; i++) { const u = i / 20, a = s + u * 3.6; c.lineTo(Math.cos(a) * u * 0.48, Math.sin(a) * u * 0.34); } c.stroke(); } rond(c, 0, 0, 0.12); c.fill(); },
+    orbits(c) { rond(c, 0, 0, 0.2); c.fill(); c.lineWidth = 0.05; c.beginPath(); c.ellipse(0, 0, 0.48, 0.3, 0.5, 0, TAU); c.stroke(); rond(c, 0.4, -0.12, 0.1); c.fill(); },
+    drops(c) { for (const x of [-0.5, 0.14]) c.fillRect(x, -0.3, 0.36, 0.6); c.fillRect(-0.16, -0.05, 0.32, 0.1); trou(c, () => { c.lineWidth = 0.035; c.beginPath(); for (const x of [-0.32, 0.32]) { c.moveTo(x, -0.3); c.lineTo(x, 0.3); } for (const y of [-0.1, 0.1]) { c.moveTo(-0.5, y); c.lineTo(-0.16, y); c.moveTo(0.16, y); c.lineTo(0.5, y); } c.stroke(); }); },
+    stands(c) { c.save(); c.rotate(-0.7); c.beginPath(); c.arc(0, -0.05, 0.36, 0, Math.PI); c.fill(); c.fillRect(-0.03, -0.38, 0.06, 0.34); rond(c, 0, -0.4, 0.08); c.fill(); c.restore(); poly(c, [[0.02, 0.2], [0.24, 0.5], [-0.12, 0.5]]); c.fill(); },
+    scoop(c) { c.lineWidth = 0.11; c.beginPath(); c.roundRect(-0.42, -0.42, 0.84, 0.84, 0.2); c.stroke(); c.fillRect(-0.03, -0.38, 0.06, 0.76); for (const s of [-1, 1]) { poly(c, [[s * 0.1, 0], [s * 0.26, -0.13], [s * 0.26, 0.13]]); c.fill(); } },
+    logo(c) { c.beginPath(); c.moveTo(0, -0.5); c.quadraticCurveTo(0.24, -0.2, 0.17, 0.24); c.lineTo(-0.17, 0.24); c.quadraticCurveTo(-0.24, -0.2, 0, -0.5); c.fill(); poly(c, [[-0.17, 0], [-0.38, 0.34], [-0.15, 0.24]]); c.fill(); poly(c, [[0.17, 0], [0.38, 0.34], [0.15, 0.24]]); c.fill(); poly(c, [[-0.1, 0.28], [0.1, 0.28], [0, 0.5]]); c.fill(); trou(c, () => { rond(c, 0, -0.12, 0.08); c.fill(); }); },
   },
 };
 
@@ -158,7 +210,7 @@ export function frontonGrenier() {
 // ───────────────────────── éléments communs ─────────────────────────
 const parTheme = (th, a, b) => (th.id === 'mesa' ? a : b);
 export function tablier(th) {
-  const [cv, c] = toile(1024, 192), m = th.moment; c.fillStyle = parTheme(th, '#2b1a26', '#231c3c'); c.fillRect(0, 0, 1024, 192);
+  const [cv, c] = toile(1024, 192), m = th.moment; c.fillStyle = th.metas.tablier || parTheme(th, '#2b1a26', '#231c3c'); c.fillRect(0, 0, 1024, 192);
   if (th.id === 'mesa') { damier(c, 0, 0, 1024, 24, 48, 1); damier(c, 0, 168, 1024, 24, 48, 1); } else { c.setLineDash([16, 12]); c.strokeStyle = '#ffd27a'; c.lineWidth = 5; c.strokeRect(14, 14, 996, 164); c.setLineDash([]); }
   contour(c, th.titre, 512, 70, 54, th.accent, '#120a14', 0.2, parTheme(th, GRAS, MAIN));
   c.font = `bold 23px "Trebuchet MS", sans-serif`; c.fillStyle = '#ffe9c4'; c.fillText(`2 QUÊTES → ${th.textes.multi}  ·  6 QUÊTES → ${th.textes.finale}`, 512, 118); c.fillText(`${th.textes.scoop} → ${m.titre} : ${m.sous}`, 512, 147);
@@ -191,7 +243,7 @@ export function paroiRampe(th, col) {
 }
 export function panneau(th, id, nom, col, w = 512, h = 256) {
   const [cv, c] = toile(w, h), clair = th.id === 'mesa';
-  c.beginPath(); c.roundRect(10, 10, w - 20, h - 20, clair ? 26 : 60); c.fillStyle = clair ? '#241824' : '#241a40'; c.fill(); c.lineWidth = 12; c.strokeStyle = clair ? '#fff3cf' : col; c.stroke(); c.lineWidth = 5; c.strokeStyle = clair ? col : '#a8703c'; c.beginPath(); c.roundRect(24, 24, w - 48, h - 48, clair ? 16 : 48); c.stroke();
+  c.beginPath(); c.roundRect(10, 10, w - 20, h - 20, clair ? 26 : 60); c.fillStyle = th.metas.tablier || (clair ? '#241824' : '#241a40'); c.fill(); c.lineWidth = 12; c.strokeStyle = clair ? '#fff3cf' : col; c.stroke(); c.lineWidth = 5; c.strokeStyle = clair ? col : '#a8703c'; c.beginPath(); c.roundRect(24, 24, w - 48, h - 48, clair ? 16 : 48); c.stroke();
   c.save(); c.translate(w / 2, h * 0.36); c.scale(h * 0.42, h * 0.42); c.fillStyle = c.strokeStyle = col; drawIcon(c, id); c.restore();
   let t = 58; c.font = `900 ${t}px ${clair ? GRAS : MAIN}`; while (c.measureText(nom).width > w - 80 && t > 20) c.font = `900 ${--t}px ${clair ? GRAS : MAIN}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#fff3cf'; c.fillText(nom, w / 2, h * 0.76);
   return cv;

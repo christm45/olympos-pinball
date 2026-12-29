@@ -129,3 +129,12 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ```
+
+## Poly Haven — CC0 1.0 (public domain)
+
+Photographic environments, materials and scanned models in `src/ressources/`, resized and simplified, bundled in `index.html`.
+Source: https://polyhaven.com — license: https://polyhaven.com/license
+
+- Environments: spruit_sunrise, pond_bridge_night, umhlanga_sunrise, rogland_clear_night, shanghai_bund, pine_attic, rogland_sunset
+- Materials: leafy_grass, forrest_ground_01, moon_01, cobblestone_floor_04, weathered_brown_planks, oak_veneer_01, rock_01, hessian_230, painted_plaster_wall
+- Models: dutch_ship_medium, cannon_01, treasure_chest, wine_barrel_01, lion_head, carved_wooden_elephant, horse_statue_01, rubber_duck_toy, Lantern_01, wooden_crate_01, Rockingchair_01, namaqualand_boulder_03, fern_02, street_lamp_01, shrub_04

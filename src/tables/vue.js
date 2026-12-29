@@ -1,5 +1,6 @@
 // Vue 3D des tables à thème : même moteur que l'Olympe (lampes, rampes, flippers, caméra, effets regroupés),
 // décor et personnages propres à chaque table, pensés pour coûter peu d'appels de dessin.
+import { sauveteur } from './mondes/mecaniques.js';
 import * as THREE from 'three';
 import { View, v3, tex, extrudeUp, fitTexture } from '../render.js';
 import { W, R, GOD, GODS } from '../table.js';
@@ -12,6 +13,7 @@ import { Manege } from './manege.js';
 import { Projecteur, filmsMesa, filmsGrenier } from './films.js';
 import { G, Modele, PERSOS, mesa3d, cactus3d, locomotive, wagon, cheval, pileLivres, horloge } from './modeles.js';
 
+import { grainer } from '../realisme.js';
 const TAU = Math.PI * 2, std = (o) => new THREE.MeshStandardMaterial(o), lisse = (a, b, k) => a + (b - a) * Math.min(1, k);
 const ACTEURS = { mesa: [['zaz', -9.3, 74, 0.62], ['brick', -9.3, 41, 0.5], ['lezarde', W + 9.3, 60, -0.55]], grenier: [['filou', -3.4, 74, 0.62], ['tic', W + 3.4, 60, -0.55], ['pompon', -3.4, 26, 0.5]] };
 const LUMIERES = { mesa: [['zeus', '#ffc060', 24, 80, 9, 16], ['gauche', '#ff7a4a', 7, 44, 8, 9], ['droite', '#3fd6c8', 41, 62, 9, 8], ['low', '#ffb36b', 23.5, 18, 14, 3]], grenier: [['zeus', '#9ab0ff', 24, 82, 11, 14], ['gauche', '#ffb45c', 6, 48, 8, 10], ['droite', '#ffc27a', 41, 48, 8, 10], ['low', '#ffc890', 23.5, 18, 14, 3.4]] };
@@ -19,14 +21,16 @@ const LUMIERES = { mesa: [['zeus', '#ffc060', 24, 80, 9, 16], ['gauche', '#ff7a4
 export class VueTheme extends View {
   buildAll() {
     const c = this.th.vue; this.scene.background.set(c.ciel); this.scene.fog.color.set(c.ciel); this.mesa = this.th.id === 'mesa'; this.anim = [];
-    this.vc = std({ vertexColors: true, roughness: 0.62, metalness: 0.05 });
+    this.vc = grainer(std({ vertexColors: true, roughness: 0.62, metalness: 0.05 }));
     this.gods = { gods: {}, act() {}, flare() {}, update() {} };
     for (const n of ['Materials', 'Lights', 'Playfield', 'Cabinet', 'Walls', 'Bumpers', 'Slings', 'Flippers', 'Targets', 'Ramps', 'Scoop', 'SpinnerAndGates', 'Inserts', 'GI', 'Plunger', 'Particles', 'Fx']) this['build' + n]();
     if (this.T.disc) this.buildDisc();
-    this.titles = new Titles(this.camera, this.glowTex); this.cartoon = new CartoonFX(this, v3);
+    this.titles = new Titles(this.camera, this.glowTex); this.titles.discret = true; this.cartoon = new CartoonFX(this, v3);
     this.acteurs(); if (this.mesa) this.decorMesa(); else { this.decorGrenier(); this.manege = new Manege(this); this.anim.push((dt, t, G) => this.manege.maj(dt, t, G)); }
     this.projo = new Projecteur(this, this.mesa ? filmsMesa(this.course) : filmsGrenier(this));
   }
+  listeActeurs() { return ACTEURS[this.th.id]; }
+  listeLumieres() { return LUMIERES[this.th.id]; }
   // ── matières, lumières, habillages ──
   buildMaterials() {
     super.buildMaterials(); const M = this.M, m = this.mesa;
@@ -36,6 +40,7 @@ export class VueTheme extends View {
     if (m) { M.gold.color.set('#e08a2c'); M.gold.metalness = 0.6; M.darkGold.color.set('#7a3420'); } else { M.gold.color.set('#d8a24a'); M.darkGold.color.set('#6a4428'); }
     M.redRubber.color.set(m ? '#e0452c' : '#4a8fc8');
     M.cap = std(m ? { color: '#17474f', roughness: 0.38, metalness: 0.35 } : { color: '#6b4630', roughness: 0.6 }); // dessus du meuble : sobre, pour laisser vivre les personnages
+    grainer(M.wood, m ? 0 : 1, 0.9, 12); grainer(M.cap, m ? 0 : 1, 0.9, 12); grainer(M.marble, m ? 0 : 1, 0.7, 9);
     if (m) { M.ball.color.set('#eef2ff'); M.ball.emissive.set('#ff8a30'); M.ball.emissiveIntensity = 0.12; }
   }
   buildLights() {
@@ -43,7 +48,7 @@ export class VueTheme extends View {
     const key = (this.key = new THREE.DirectionalLight(c.key[0], c.key[1])); key.position.copy(v3(...c.key[2])); key.target.position.copy(v3(26, 55)); key.castShadow = true; key.shadow.mapSize.set(2048, 2048);
     Object.assign(key.shadow.camera, { left: -50, right: 50, top: 85, bottom: -85, near: 20, far: 260 }); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.04;
     const rim = new THREE.DirectionalLight(c.rim, 0.9); rim.position.copy(v3(26, 160, 40)); rim.target.position.copy(v3(26, 40)); T.add(key, key.target, rim, rim.target);
-    this.lights = {}; for (const [n, k, x, y, h, base] of LUMIERES[this.th.id]) { const l = new THREE.PointLight(k, base, 0, 1.6); l.position.copy(v3(x, y, h)); l.userData = { base, boost: 0, color: new THREE.Color(k) }; T.add(l); this.lights[n] = l; }
+    this.lights = {}; for (const [n, k, x, y, h, base] of this.listeLumieres()) { const l = new THREE.PointLight(k, base, 0, 1.6); l.position.copy(v3(x, y, h)); l.userData = { base, boost: 0, color: new THREE.Color(k) }; T.add(l); this.lights[n] = l; }
   }
   solCanvas(S) { return this.mesa ? P.solMesa(this.T, S) : P.solGrenier(this.T, S); }
   fronton() { return this.mesa ? P.frontonMesa() : P.frontonGrenier(); }
@@ -94,8 +99,9 @@ export class VueTheme extends View {
     super.buildRamps(); if (!this.mesa) return;
     const pts = [[9.3, 52.1], [20.3, 55.05], [20.7, 59.1], [8.7, 54.3]], t = fitTexture(tex(P.toitChantier()), pts), o = new THREE.Mesh(extrudeUp(pts, 0.2, 0), std({ map: t, emissive: '#ffffff', emissiveMap: t, emissiveIntensity: 0.12, roughness: 0.5 })); o.position.y = 2.3; o.castShadow = o.receiveShadow = true; this.table.add(o);
   }
+  baseScoop() { super.buildScoop(); this.scoopObj.pool.material.color.set(this.th.accent); this.scoopObj.pool.userData.base.set(this.th.accent); }
   buildScoop() {
-    super.buildScoop(); const s = this.T.scoop, m = new Modele(); this.scoopObj.pool.material.color.set(this.th.accent); this.scoopObj.pool.userData.base.set(this.th.accent);
+    this.baseScoop(); const s = this.T.scoop, m = new Modele();
     const enseigne = (x, y, h, w, rot = 0) => { const t = tex(P.panneau(this.th, 'scoop', this.th.textes.scoop, this.th.accent)); this.enseigne = std({ map: t, emissive: '#ffffff', emissiveMap: t, emissiveIntensity: 0.6, transparent: true, alphaTest: 0.1, side: THREE.DoubleSide }); const o = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 2), this.enseigne); o.position.copy(v3(x, y, h)); o.rotation.set(-0.3, rot, 0); this.table.add(o); };
     if (this.mesa) { const toit = new Modele(); for (let i = 0; i < 9; i++) toit.a(G.t(2.9, 0.2, Math.PI), i % 2 ? '#b8c2cc' : '#7f8a96', [0, 2.3, -1.9 + i * 0.4]); const o = toit.mesh(this.vc); o.position.copy(v3(s.x - 0.3, s.y + 0.7)); o.rotation.y = 0.65; this.table.add(o); enseigne(6.2, 44.2, 7.2, 6.4, 0.25); } else {
       // malle : couvercle bombé à charnière, ferrures, jouets qui dépassent
@@ -124,7 +130,7 @@ export class VueTheme extends View {
 
   // ── personnages : corps et tête, posés sur les bords du meuble ──
   acteurs() {
-    for (const [id, x, y, ry] of ACTEURS[this.th.id]) {
+    for (const [id, x, y, ry] of this.listeActeurs()) {
       const d = PERSOS[id](), root = new THREE.Group(), corps = d.c.mesh(this.vc), head = new THREE.Group(); head.add(d.t.mesh(this.vc)); head.position.y = d.y; root.add(corps, head); root.position.copy(v3(x, y, 5.1)); root.rotation.y = ry; root.scale.setScalar(0.98); this.table.add(root);
       this.gods.gods[id] = { root, fig: root, head, sculpted: true, ry, ph: y, joie: 0 }; this.pool(x, y, 9, this.th.accent, 5.15).material.opacity = 0.22;
     }
@@ -221,6 +227,8 @@ export class VueTheme extends View {
       case 'momentStep': this.coup = 0.9; if (m) this.course.turbo(0.8); this.ring(23.5, m ? 36 : 39, this.th.moment.couleur, 12, 0.6); this.sparks(26, 108, 9, this.th.moment.couleur, 26, 15, 10); this.reagir(m ? 'lezarde' : 'tic', 1); break;
       case 'momentWin': this.fete = 9; if (m) { this.course.fete = 9; this.course.turbo(1); } if (d.film) this.film(m ? 'victoire' : 'horloge', { fin: () => m && this.course.bouquet(4) }); else if (m) this.course.bouquet(4); fete(this.th.moment.couleur, 2.4); this.wave(); this.shakeIt(0.8); this.lampShow('#ffffff', 2.4); cb.burst(w.big, this.th.moment.couleur, 23.5, 62, 10, 13); this.reagir(null, 1.4); for (const n of Object.keys(this.gods.gods)) cb.stars(n, 3); break;
       case 'manege': { const b = d.ball; this.manege.bille = b; this.reagir(null, 1); this.sparks(this.T.disc.x, this.T.disc.y, 2, A, 30, 14, 12); this.ring(this.T.disc.x, this.T.disc.y, A, 12, 0.8); this.film('manege', { fin: d.fin }) || setTimeout(d.fin, 2600); break; }
+      case 'sauvetage': sauveteur(this, d); break;
+      case 'sauvetageGagne': sauveteur(this); this.lampShow(this.th.sauvetage.couleur, 1.6); break;
       case 'passer': this.projo.passer(); break;
       case 'momentEnd': this.desat = 0.4; break;
       case 'flash': this.globalFlash(d.color || A, 0.35); break;
@@ -240,6 +248,7 @@ export class VueTheme extends View {
     const c = this.cine, film = this.projo.camera(); if (film) return film;
     // caméra embarquée, une séquence sur deux à l'écran titre
     if (this.mesa && this.game.state !== 'play' && Math.floor(this.t / 7.5) % 2 === 1) return { ...this.course.camera(), w: 1, k: (this.t / 7.5) % 1 < 0.05 ? 30 : 9 };
+    if (c && c.kind === 'rescue' && this.game.state === 'play') { const r = super.cinePose(dt), m = this.secours && this.secours.vol && this.secours.vol.b && this.balls.get(this.secours.vol.b.id); if (r) { r.pos = v3(23.5 + Math.sin(c.t * 0.7) * 5, -30, 19); const l = c.suit || (c.suit = v3(23.5, 14, 4)); if (m && this.secours.vol.pris) l.lerp(m.position, Math.min(1, dt * 3)); r.look = l.clone(); r.fov = 50; } return r; }
     if (!c || c.kind !== 'trou' || this.game.state !== 'play') return super.cinePose(dt);
     c.t += dt; const s = this.T.scoop, fin = c.t > c.dur || !this.safeForCine(); c.w += ((fin ? 0 : 0.8) - c.w) * Math.min(1, dt * (fin ? 5 : 3)); if (fin && c.w < 0.02) { this.cine = null; return null; }
     return { pos: v3(s.x + (this.mesa ? 10 : 5), s.y - 19, 15), look: v3(s.x, s.y, 2.5), fov: 44, w: c.w, k: 5 };
@@ -250,7 +259,7 @@ export class VueTheme extends View {
     this.t += dt; const cpu0 = performance.now(), t = this.t; if (!noRender) this.perfTick(this.rawDt ?? realDt);
     this.waveT += realDt; this.desat = Math.max(0, this.desat - realDt * 0.45); this.frame++; if (this.frame % 120 === 0) this.pinPrograms();
     this.updateBalls(t); this.cartoon.update(dt, t); this.updateMecs(dt, t); this.tunnelLight.intensity = 0;
-    for (const o of Object.values(this.bumperObjs)) if (o.spin) o.spin.rotation.y += dt * (5 + o.hit * 26);
+    for (const o of Object.values(this.bumperObjs)) if (o.spin) o.spin.rotation.y += dt * ((o.lent ? 0.7 : 5) + o.hit * 26);
     this.majActeurs(dt, t); for (const f of this.anim) f(dt, t, this.game); this.titles.update(dt); this.trail(); this.present(dt, noRender, realDt, cpu0);
   }
 }

@@ -5,6 +5,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { PasseReelle } from './realisme.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { W, L, Y_MIN, R, GOD, GODS } from './table.js';
 import { playfieldCanvas, marbleCanvas, backboardCanvas, insertCanvas, iconCanvas, godSlots, whirlpoolCanvas, plasticCanvas } from './art.js';
@@ -150,9 +151,10 @@ export class View {
     this.table.rotation.x = TILT;
     this.scene.add(this.table);
 
-    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: this.hq && !this.mobile ? 4 : 0 });
+    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: this.hq && !this.mobile ? 4 : 0 }); if (this.hq && !this.mobile) rt.depthTexture = new THREE.DepthTexture(1, 1);
     this.composer = new EffectComposer(r, rt);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
+    if (this.hq && !this.mobile) this.composer.addPass((this.reel = new PasseReelle(this)));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.3, 0.32, 0.93);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
@@ -1390,7 +1392,7 @@ export class View {
   applyDetail(d) { this.detailLevel = d; this.applyLoad(); }
   applyLoad() {
     const l = this.qualityLevel || 0, d = this.detailLevel || 0;
-    this.cubeOff = l >= 1 || d >= 1;
+    this.cubeOff = l >= 1 || d >= 1; if (this.reel) { this.reel.enabled = l < 4; this.reel.u.refl.value = l < 3 ? 1 : 0; }
     this.shadowEvery = Math.max(l >= 5 ? 2 : 1, [1, 2, 3, 4, 6][d]);
     if (this.sanct) { this.sanct.setQuality(Math.max(l, [0, 0, 3, 5, 7][d])); this.sanct.setDetail(d); }
     if (this.beasts) this.beasts.root.visible = d < 3;
@@ -1673,6 +1675,7 @@ export class View {
       const every = Math.max(this.shadowEvery || 1, this.busy ? 2 : 1), sm = this.renderer.shadowMap;
       sm.autoUpdate = every === 1;
       if (every > 1 && this.frame % every === 0) sm.needsUpdate = true;
+      if (this.reel) { const c = this.cine, f = this.projo && this.projo.f ? 1 : c && c.kind !== 'focus' && c.kind !== 'ramp' ? c.w : 0, U = this.reel.u; U.flou.value += (f - U.flou.value) * Math.min(1, realDt * 5); if (this.camLook) U.foyer.value += (this.camLook.distanceTo(this.camera.position) - U.foyer.value) * Math.min(1, realDt * 9); }
       this.composer.render(dt);
       this.cpuMs = performance.now() - cpu0;
     }

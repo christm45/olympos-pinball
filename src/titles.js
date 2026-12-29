@@ -110,6 +110,7 @@ export class Titles {
   }
 
   show({ text, sub = '', color = '#ffd23f', big = false, small = false }) {
+    text = String(text).toUpperCase().replace(/’/g, "'"); sub = String(sub).toUpperCase().replace(/’/g, "'");      // la police 3D n'a que des capitales
     // le titre précédent s'efface rapidement
     for (const it of this.items) it.t = Math.max(it.t, it.dur - 0.25);
     const col = new THREE.Color(color);
@@ -140,7 +141,8 @@ export class Titles {
     const visW = visH * cam.aspect;
     const fit = Math.min(1, (visW * 0.86) / main.userData.w, visH * 0.25 / size);
     g.userData.fit = fit;
-    g.position.set(0, visH * 0.12, -DIST);
+    if (this.discret) g.userData.fit *= 0.72;
+    g.position.set(0, visH * (this.discret ? 0.27 : 0.12), -DIST);
     this.root.add(g);
     this.items.push({ g, t: 0, dur: big ? 2.8 : small ? 1.6 : 2.2, mats: [face, side, subFace], halo, ring, main, subMesh });
   }
@@ -161,7 +163,7 @@ export class Titles {
       // reflet qui balaie les lettres
       it.mats[0].emissiveIntensity = 0.45 + Math.max(0, Math.sin(t * 3.2 - 1)) * 0.9;
       if (it.subMesh) it.subMesh.position.x = (1 - kin) * 12;
-      it.halo.material.opacity = op * 0.55;
+      it.halo.material.opacity = op * (this.discret ? 0.16 : 0.55); if (this.discret) it.mats[0].emissiveIntensity *= 0.45;
       const rk = Math.min(1, t / 0.9);
       it.ring.scale.setScalar(4 + rk * it.main.userData.w * 0.55);
       it.ring.material.opacity = (1 - rk) * (1 - rk) * 0.35;

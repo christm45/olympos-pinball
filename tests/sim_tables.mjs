@@ -1,16 +1,19 @@
 // Banc physique des tables à thème : 20 min de jeu simulé, fuites, billes coincées, tirs réussis.
-// usage : node tests/sim_tables.mjs [mesa|grenier]
+// usage : node tests/sim_tables.mjs [table] [graine] [minutes simulées]
+import { hasard } from './hasard.mjs';
 import { World } from '../src/physics.js';
 import { W, L } from '../src/table.js';
-import { planMesa, planGrenier } from '../src/tables/plans.js';
-const P = { mesa: planMesa, grenier: planGrenier };
+import { THEMES } from '../src/tables/themes.js';
+import { ejection, retourDeblocage } from '../src/tables/jeu.js';
+const PLANS = Object.fromEntries(Object.values(THEMES).map((t) => [t.id, t.plan]));
+const P = PLANS, MIN = Number(process.argv[4] || 20); let nEj = 0;
 let bad = 0;
 for (const nom of process.argv[2] ? [process.argv[2]] : Object.keys(P)) {
   const T = P[nom](), dt = 1 / 120;
-  const w = new World(T), counts = {}, still = {}; let rng = 12345; const rnd = () => ((rng = (rng * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  const w = new World(T), counts = {}, still = {}; const rnd = hasard(12345 + Number(process.argv[3] || 0));
   let drains = 0, fuites = 0, tP = 0, pend = [], vie = 0, zones = {};
   w.addBall(T.plunger.x, T.plunger.y + 1.4);
-  for (let t = 0; t < 1200; t += dt) {
+  for (let t = 0; t < MIN * 60; t += dt) {
     for (const f of w.flippers) {
       let want = false;
       for (const b of w.balls) { if (b.state !== 'play') continue; const al = (b.x - f.x) * f.side; if (b.y < 22 && al > 2.5 + rnd() * 5 && al < 9 && Math.abs(b.y - f.y) < 6 && b.speed > 3) want = true; }
@@ -21,7 +24,7 @@ for (const nom of process.argv[2] ? [process.argv[2]] : Object.keys(P)) {
     for (const e of w.takeEvents()) {
       const k = e.type === 'sensor' || e.type.startsWith('ramp') ? e.type.replace('sensor', '') + e.id : e.type; counts[k] = (counts[k] || 0) + 1;
       if (e.type === 'drain') { drains++; w.addBall(T.plunger.x, T.plunger.y + 1.4); }
-      if (e.type === 'scoop') pend.push([t + 1, () => w.eject(e.ball, T.scoop.kick[0] + (rnd() - 0.5) * 30, T.scoop.kick[1])]);
+      if (e.type === 'scoop') pend.push([t + 1, () => (T.scoop.saut ? w.hop(e.ball, ...retourDeblocage()) : w.eject(e.ball, ...ejection(T, nEj++, rnd)))]);
       if (e.type === 'drop' && Object.values(w.dropSegs).every((s) => !s.enabled)) pend.push([t + 1.5, function re() { if (T.drops.some((d) => w.dropBlocked(d.id))) pend.push([t + 2, re]); else for (const d of T.drops) w.setDrop(d.id, true); }]);
     }
     const due = pend.filter((p) => p[0] <= t); pend = pend.filter((p) => p[0] > t); for (const p of due) p[1]();
@@ -33,7 +36,7 @@ for (const nom of process.argv[2] ? [process.argv[2]] : Object.keys(P)) {
     }
   }
   const ko = fuites + Object.keys(zones).length; bad += ko;
-  console.log(`${ko ? 'ÉCHEC' : 'OK   '} ${nom} : ${drains} billes perdues en 20 min, ${fuites} fuite(s), coincées`, zones);
+  console.log(`${ko ? 'ÉCHEC' : 'OK   '} ${nom} : ${drains} billes perdues en ${MIN} min, ${fuites} fuite(s), coincées`, zones);
   console.log('      ', Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([k, v]) => k + ':' + v).join(' '));
 }
 process.exit(bad ? 1 : 0);

@@ -11,7 +11,7 @@ const port = 9333 + Math.floor(Math.random() * 300);
 const prof = 'C:/tmpc/olp' + port;
 const url = new URL('../index.html', import.meta.url).href + (process.env.Q || '');
 const chrome = spawn('C:/Program Files/Google/Chrome/Application/chrome.exe', [
-  '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${prof}`, '--window-size=1600,900',
+  '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${prof}`, '--window-size=' + (process.env.TAILLE || '1600,900'),
   ...(process.env.GPU ? ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-frame-rate-limit', '--disable-gpu-vsync', ...(process.env.GPU === 'intel' ? ['--force_low_power_gpu'] : ['--force_high_performance_gpu'])] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']), '--autoplay-policy=no-user-gesture-required', 'about:blank'], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let ws;
@@ -44,7 +44,7 @@ if (process.env.MOBILE) {
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
 }
 await send('Page.navigate', { url });
-await sleep(4000);
+await sleep(1500); for (let i = 0; i < 100 && !(await ev("window.__bootMs")); i++) await sleep(250);
 let n = 0;
 const shot = async (name) => { const r = await send('Page.captureScreenshot', { format: 'png' }); writeFileSync(`${out}/${String(++n).padStart(2, '0')}_${name}.png`, Buffer.from(r.result.data, 'base64')); };
 for (const s of steps) {
