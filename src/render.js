@@ -134,7 +134,7 @@ export class View {
     this.screenFlash = 0;
 
     const r = (this.renderer = new THREE.WebGLRenderer({ antialias: !this.hq, powerPreference: 'high-performance' }));
-    r.setPixelRatio(this.hq ? Math.min(window.devicePixelRatio, 1.5) : 1);
+    this.maxPR = this.hq ? Math.min(window.devicePixelRatio, 1.5) : 1; this.pr = this.maxPR; r.setPixelRatio(this.pr * this.echelle());
     r.outputColorSpace = THREE.SRGBColorSpace;
     r.toneMapping = THREE.ACESFilmicToneMapping;
     r.toneMappingExposure = 0.9;
@@ -1376,17 +1376,22 @@ export class View {
 
   setCamMode(m) { this.camMode = m; localStorage.setItem('olympos.cam', String(m)); }
 
+  // téléphone en « Version pour ordinateur » : la page se croit large de 980 points sur un écran qui en fait 385, et le
+  // jeu dessinait 6,5 fois trop de pixels (13 i/s sur un Galaxy S10). Ramène au nombre de points réels de l'écran.
+  echelle() { return this.mobile && window.screen ? Math.min(1, Math.min(screen.width, screen.height) / Math.max(1, Math.min(window.innerWidth, window.innerHeight))) : 1; }
+
   // ── qualité adaptative : vise 60 images/s en allégeant ce qui freine vraiment (voir Governor) ──
   perfTick(realDt) {
     const g = this.gov || (this.gov = new Governor({ onPixels: (l) => this.applyQuality(l), onDetail: (l) => this.applyDetail(l) }));
-    if (!this.maxPR) this.maxPR = this.renderer.getPixelRatio();
+    // l'Olympe est la table la plus chargée : un téléphone y passait ses huit premières secondes à 30 i/s avant de s'alléger
+    if (!this.pretMobile) { this.pretMobile = true; if (this.mobile && !this.th) g.set('detail', 3, 4); }
     // images volontairement espacées (30 i/s sur mobile) : rien à en conclure
     if (this.throttled) { g.reset(); return; }
     g.tick(realDt, this.cpuMs || 0, !this.busy);
     this.fps = g.fps;
     // téléphone qui ne tient pas 45 i/s même au plus bas (souvent bridé par la chaleur) : 30 i/s régulières
     // valent mieux qu'une image qui saute entre 11 et 40, et la puce chauffe deux fois moins
-    if (this.mobile && (g.pixels >= 7 || g.detail >= 4) && g.fps < 45) { this.slowT = (this.slowT || 0) + realDt; if (this.slowT > 3) this.halfRate = true; } else this.slowT = 0;
+    if (this.mobile && g.pixels >= 7 && g.detail >= 4 && g.fps < 45) { this.slowT = (this.slowT || 0) + realDt; if (this.slowT > 3) this.halfRate = true; } else this.slowT = 0;
   }
   // moins de pixels (carte graphique saturée)
   applyQuality(l) {
@@ -1399,11 +1404,8 @@ export class View {
       this.bloom.enabled = l < 4;
     }
     this.qualityLevel = l;
-    if (Math.abs(this.renderer.getPixelRatio() - pr) > 0.01) {
-      this.renderer.setPixelRatio(pr);
-      this.composer.setPixelRatio(pr);
-      this.resize();
-    }
+    this.pr = pr;
+    if (Math.abs(this.renderer.getPixelRatio() - pr * this.echelle()) > 0.01) this.resize();
     this.applyLoad();
   }
   // moins d'objets (processeur saturé) : l'image garde toute sa netteté
@@ -1538,7 +1540,8 @@ export class View {
   }
 
   resize() {
-    const w = window.innerWidth, h = window.innerHeight;
+    const w = window.innerWidth, h = window.innerHeight, pr = this.pr * this.echelle();
+    this.renderer.setPixelRatio(pr); this.composer.setPixelRatio(pr);
     this.renderer.setSize(w, h);
     this.composer.setSize(w, h);
     this.camera.aspect = w / h;

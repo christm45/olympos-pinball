@@ -111,6 +111,7 @@
     #dmdWrap { left: 50%; transform: translateX(-50%); top: 8px; } #dmd { width: min(420px, 62vw); } }
   @media (max-height: 640px) { .god .what { display: none; } .god { padding: 3px 8px; } }
   /* téléphone : afficheur sous les boutons du coin, titre qui tient dans l'écran et défile si besoin */
+  @media (max-width: 900px) { body:has(#title:not(.hidden)) :is(#dmdWrap, #corner) { visibility: hidden; } }      /* accueil étroit : rien derrière le titre */
   @media (max-width: 640px) { #dmdWrap { top: 58px; } .card { padding: 24px 14px; } .card .greek { letter-spacing: 4px; }
     .card h1 { letter-spacing: 6px; } .controls { width: auto; max-width: 100%; gap: 6px 14px; font-size: 13px; grid-template-columns: minmax(0, 46%) minmax(0, 1fr); }
     .card { max-width: 100vw; min-width: 0; } .card > * { max-width: 100%; }

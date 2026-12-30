@@ -33,6 +33,8 @@ const T0 = buildTable(); essais('olympe', () => { const w = new World(T0); retur
   const w = new World(T0), g = new Game(w, T0, H()); g.start(); g.mbReady = true; g.startDivineMB(); dit(g.mbReady, 'olympe : Titanomachie conservée pendant le conseil des dieux'); }
 for (const th of Object.values(THEMES)) { activer(th); const T = th.plan(); essais(th.id, () => { const w = new World(T); return { w, g: creerJeu(w, T, H(), th) }; }); }
 
+{ // 6. téléphone lent alors que les détails sont déjà au plus bas : la résolution doit baisser à son tour
+  const { Governor } = await import('../src/fxbatch.js'), q = new Governor({ onDetail() {}, onPixels() {} }); for (let i = 0; i < 13 * 25; i++) q.tick(1 / 13, 40); dit(q.detail === 4 && q.pixels >= 4, 'qualité : la résolution baisse quand les détails ne suffisent pas'); }
 { // 5. tableau d'honneur : la toute première partie est bien première
   const S = await import('../src/scores.js'); S.loadScores(); magasin['olympos.high'] = '5000'; const r = S.rankOf(5000); S.addScore({ name: 'A', score: 5000 }); dit(r === 0 && S.loadScores().length === 1, 'premier score inscrit une seule fois, au premier rang'); }
 console.log(ko ? `${ko} contrôle(s) en échec` : 'tout est bon'); process.exit(ko ? 1 : 0);

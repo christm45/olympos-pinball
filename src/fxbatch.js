@@ -179,7 +179,8 @@ export class Governor {
       // une image à 60 i/s laisse 16,7 ms ; au-delà de 9 ms de JavaScript, c'est le processeur qui retient
       // (et baisser la résolution n'y changerait rien : l'image deviendrait floue pour rien)
       let what = cpu > 9 ? 'detail' : 'pixels';
-      if (what === 'detail' && this.detail >= this.maxDetail) what = null;
+      // détails au plus bas et toujours lent : le temps mesuré est souvent l'attente de la carte graphique, on passe aux pixels
+      if (what === 'detail' && this.detail >= this.maxDetail) what = this.pixels < (steady < 45 ? this.maxPixels : 4) ? 'pixels' : null;      // image encore nette au-dessus de 45 i/s
       if (what === 'pixels' && this.pixels >= this.maxPixels) what = this.detail < this.maxDetail ? 'detail' : null;
       if (what) this.set(what, this[what] + (steady < 35 && this[what] < 2 ? 2 : 1), 0.8);
     } else if (this.fps > 58 && cpu < 9 && calm) {
