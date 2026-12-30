@@ -5,7 +5,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { PasseReelle } from './realisme.js';
+import { PasseReelle, eclairage } from './realisme.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { W, L, Y_MIN, R, GOD, GODS } from './table.js';
 import { playfieldCanvas, marbleCanvas, backboardCanvas, insertCanvas, iconCanvas, godSlots, whirlpoolCanvas, plasticCanvas } from './art.js';
@@ -27,6 +27,10 @@ const CY = (L + Y_MIN) / 2;
 const TILT = 0.115;
 // cible montrée par chaque dieu quand il appelle (coordonnées de table)
 const CALL_TARGET = { zeus: [23.5, 78], poseidon: [12.5, 55.3], hermes: [34.5, 55.3], athena: [2.6, 36.5], ares: [23.5, 61], apollon: [2.7, 64], hades: [39.6, 41] };
+const TUNNEL_C = new THREE.Color('#c07aff'), TRAIL_C = new THREE.Color('#ffcf5a'), BLANC = new THREE.Color('#ffffff'), LED_C = new THREE.Color(), INS_C = new THREE.Color(), FL_C = new THREE.Color();
+// vecteurs de travail : rien n'est créé à chaque image (le ramasse-miettes provoquait de petits à-coups)
+const VQ = new THREE.Vector3(), VZ = new THREE.Vector3(), VJ = new THREE.Vector3(), VH = new THREE.Vector3();
+const hasard = (h, v = h, y = 0) => VH.set((Math.random() - 0.5) * h, y + (Math.random() - 0.5) * v, (Math.random() - 0.5) * h);
 const HALO_C = new THREE.Color('#ffc84a'), STAR_C = new THREE.Color('#fff2c0');
 export const v3 = (x, y, h = 0) => new THREE.Vector3(x - W / 2, h, CY - y);
 
@@ -74,10 +78,10 @@ function fitTexture(t, pts2d) {
 }
 
 const FinishShader = {
-  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, flash: { value: 0 }, sat: { value: 1 }, waveC: { value: new THREE.Vector2(0.5, 0.5) }, waveT: { value: 9 }, aspect: { value: 1.6 } },
+  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, flash: { value: 0 }, noir: { value: 0 }, sat: { value: 1 }, waveC: { value: new THREE.Vector2(0.5, 0.5) }, waveT: { value: 9 }, aspect: { value: 1.6 } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float time; uniform float flash; uniform float sat; uniform vec2 waveC; uniform float waveT; uniform float aspect; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float time; uniform float flash; uniform float noir; uniform float sat; uniform vec2 waveC; uniform float waveT; uniform float aspect; varying vec2 vUv;
     void main(){
       vec2 uv = vUv;
       // onde de choc
@@ -94,7 +98,7 @@ const FinishShader = {
       col *= mix(0.5, 1.0, smoothstep(0.62, 0.08, r2));
       float n = fract(sin(dot(vUv * vec2(127.1, 311.7) + time, vec2(12.9898, 78.233))) * 43758.5453);
       col += (n - 0.5) * 0.022;
-      col += flash;
+      col = (col + flash) * (1.0 - noir);
       gl_FragColor = vec4(col, 1.0);
     }`,
 };
@@ -909,7 +913,7 @@ export class View {
     const i = this.pNext; this.pNext = (this.pNext + 1) % this.pN;
     this.pPos[i * 3] = p0.x; this.pPos[i * 3 + 1] = p0.y; this.pPos[i * 3 + 2] = p0.z;
     this.pVel[i * 3] = vel.x; this.pVel[i * 3 + 1] = vel.y; this.pVel[i * 3 + 2] = vel.z;
-    this.pLife[i] = this.pMax[i] = life;
+    this.pLife[i] = this.pMax[i] = life; this.pVives = true;
     this.pGrav[i] = grav;
     this.pBase[i * 3] = color.r * bright; this.pBase[i * 3 + 1] = color.g * bright; this.pBase[i * 3 + 2] = color.b * bright;
   }
@@ -932,17 +936,22 @@ export class View {
   }
 
   updateParticles(dt) {
+    // aucune particule en vie : ni calcul, ni envoi à la carte graphique, ni dessin
+    this.points.layers.mask = this.pVives ? 1 : 0; if (!this.pVives) return;
+    let vives = false;
     for (let i = 0; i < this.pN; i++) {
       if (this.pLife[i] <= 0) continue;
       this.pLife[i] -= dt;
       const k = i * 3;
       if (this.pLife[i] <= 0) { this.pPos[k + 1] = -100; continue; }
+      vives = true;
       this.pVel[k + 1] -= this.pGrav[i] * dt;
       this.pPos[k] += this.pVel[k] * dt; this.pPos[k + 1] += this.pVel[k + 1] * dt; this.pPos[k + 2] += this.pVel[k + 2] * dt;
       if (this.pPos[k + 1] < 0.1) { this.pPos[k + 1] = 0.1; this.pVel[k + 1] *= -0.4; }
       const f = this.pLife[i] / this.pMax[i];
       this.pCol[k] = this.pBase[k] * f; this.pCol[k + 1] = this.pBase[k + 1] * f; this.pCol[k + 2] = this.pBase[k + 2] * f;
     }
+    this.pVives = vives;
     this.points.geometry.attributes.position.needsUpdate = true;
     this.points.geometry.attributes.color.needsUpdate = true;
   }
@@ -985,10 +994,10 @@ export class View {
 
   floatIcon(god, big = false) {
     const icons = this.icons || (this.icons = {}), map = icons[god] || (icons[god] = tex(iconCanvas(god, 256, '#ffffff')));   // une par dieu, gardée
-    const mat = new THREE.SpriteMaterial({ map, color: new THREE.Color(GOD[god].color).multiplyScalar(1.4), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+    const mat = new THREE.SpriteMaterial({ map, color: new THREE.Color(GOD[god].color).multiplyScalar(0.75), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
     const s = new THREE.Sprite(mat);
     s.position.copy(v3(23.5, 40, 4));
-    s.scale.setScalar(big ? 22 : 14);
+    s.scale.setScalar(big ? 16 : 12);
     this.table.add(s);
     this.floaters.push({ s, life: 2.2, max: 2.2 });
   }
@@ -1002,8 +1011,20 @@ export class View {
   startCine(kind, o = {}) {
     if (this.camMode === 2 && kind !== 'rescue') return;     // vue de dessus : pas de cinématique (sauf sauvetage divin)
     if (kind !== 'attract' && !this.safeForCine()) return;
-    this.cine = { kind, t: 0, w: 0, ...o };
+    // enchaînée (trou puis tunnel, rampe puis rail) : elle reprend là où en était la précédente, au lieu de repasser
+    // par la vue d'ensemble
+    const c = this.cine; this.cine = { kind, t: 0, w: c && c.kind !== 'focus' ? c.w : 0, ...o };
   }
+  // coupe franche adoucie : nouveau cadrage, image qui remonte du noir (jamais d'éclair blanc)
+  coupe(k = 1) { this.camPos = null; this.noir = k; }
+  // nouvelle partie ou partie quittée : ni film, ni ralenti, ni sauvetage de la partie d'avant (ils figeaient la suivante)
+  remiseAZero() {
+    this.cine = null; this.slow = null; this.show = null; this.trajet = null; this.loin = false; this.desat = 0; this.screenFlash = 0; this.shakeV = 0;
+    if (this.projo) this.projo.arreter(); if (this.rescueFx) this.rescueFx.stop(); if (this.secours && this.secours.vol) { this.secours.vol = null; this.secours.g.visible = false; }
+    if (this.manege && 'bille' in this.manege) this.manege.bille = null; this.coupe(0.8);
+  }
+  // la carte graphique a perdu ses textures calculées : la lumière d'ambiance est refaite
+  async rallumer() { this.renderer.shadowMap.needsUpdate = true; await eclairage(this); }
 
   // ───────────────────────── effets déclenchés par le jeu ─────────────────────────
   fx(name, d = {}) {
@@ -1131,15 +1152,14 @@ export class View {
         this.screenFlash = d.big ? 0.18 : 0.08;
         break;
       case 'multiball':
-        this.sanct.storm(5); this.sanct.all(1);
-        this.storm(10); this.shakeIt(1.2); this.globalFlash('#ffd23f', 0.8); this.floatIcon('zeus', true);
+        this.sanct.storm(3); this.sanct.all(0.6);      // les éclairs s'additionnent : peu à la fois, sinon l'image blanchit
+        this.storm(4); this.shakeIt(1.0); this.globalFlash('#ffd23f', 0.1); this.floatIcon('zeus', true);
         this.lampShow('#ffd23f', 3);
-        this.screenFlash = 0.15;
-        this.startCine('multiball', { dur: 3.1 });
+        this.startCine('multiball', { dur: 3.6 });
         this.gods.all('cheer');
         setTimeout(() => this.zeusStrike(23.5, 80, true), 700);
         this.wave(this.table.localToWorld(v3(23.5, 70, 0)));
-        this.godBeam('zeus');
+        this.godBeam('zeus', 0.3);
         break;
       case 'tilt': this.globalFlash('#ff2010', 1); this.shakeIt(1.4); this.gods.all('mourn'); this.zeusStrike(23.5, 20, true); break;
       case 'shake': this.shakeIt(0.5, d.x, d.y); break;
@@ -1149,7 +1169,7 @@ export class View {
       case 'rescueAct': {
         this.rescueFx.act(d);
         const b = this.rescueFx.cur && this.rescueFx.cur.b;
-        if (b) this.cartoon.burst(GOD_WORD[d.god], GOD[d.god].color, b.x, Math.max(8, b.y + 6), 6, 9);
+        if (b) this.cartoon.burst(GOD_WORD[d.god], GOD[d.god].color, b.x < 23.5 ? 37 : 10, Math.max(12, b.y + 8), 7, 5);
         this.cartoon.bounce(d.god, 1.2);
         break;
       }
@@ -1213,9 +1233,8 @@ export class View {
         break;
       }
       case 'deluge': {
-        this.storm(14, '#ffe9a8'); this.shakeIt(1.4); this.globalFlash('#ffffff', 0.9);
+        this.storm(14, '#ffe9a8'); this.shakeIt(1.2); this.globalFlash('#ffe9c0', 0.4);
         this.lampShow('#ffd23f', 4, 'sweep');
-        this.screenFlash = 0.16;
         this.cartoon.burst('KA-BOUM !', '#ffd23f', 23.5, 50, 10, 15);
         setTimeout(() => this.cartoon.burst('10 BILLES !', '#ff7a2a', 23.5, 36, 9, 13), 500);
         for (const g of Object.keys(this.gods.gods)) { this.cartoon.bounce(g, 1.5); this.gods.act(g, 'cheer', { force: true }); }
@@ -1237,9 +1256,8 @@ export class View {
       }
       case 'divineMB': {
         this.sanct.storm(5); this.sanct.all(1.3);
-        this.storm(8, '#ffe9a8'); this.shakeIt(1.0); this.globalFlash('#ffffff', 0.7);
+        this.storm(8, '#ffe9a8'); this.shakeIt(0.9); this.globalFlash('#ffe9c0', 0.35);
         this.lampShow('#ffd23f', 3.5, 'sweep');
-        this.screenFlash = 0.12;
         this.cartoon.burst('KA-BOUM !', '#ffd23f', 23.5, 50, 9, 13);
         for (const g of Object.keys(this.gods.gods)) { this.cartoon.bounce(g, 1.3); this.gods.act(g, 'cheer', { force: true }); }
         this.startCine('multiball', { dur: 3.1 });
@@ -1561,7 +1579,7 @@ export class View {
       const p = this.balls.get(tunnelBall.id).position;
       this.tunnelLight.position.copy(p); this.tunnelLight.intensity = 60;
       this.ballGlow.position.copy(p); this.ballGlow.material.opacity = 0.8;
-      if (this.frame % 2 === 0) this.emit(p, new THREE.Color('#c07aff'), new THREE.Vector3((Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2), 0.5, 0, 1.6);
+      if (this.frame % 2 === 0) this.emit(p, TUNNEL_C, hasard(2, 2), 0.5, 0, 1.6);
     } else if (skyBall) {
       // Char d'Hélios : la lumière du tunnel suit la bille, en or
       const p = this.balls.get(skyBall.id).position;
@@ -1578,7 +1596,7 @@ export class View {
     {
       const fb = W2.balls.find((b) => b.state === 'play') || W2.balls[0];
       const bm = fb && this.balls.get(fb.id);
-      this.gods.update(dt, t, bm && bm.visible ? bm.getWorldPosition(new THREE.Vector3()) : null, W2.balls.filter((b) => b.state === 'play' || b.state === 'ramp' || b.state === 'magnet').map((b) => ({ x: b.x, y: b.y, speed: b.state === 'ramp' ? b.ramp.v : b.speed })));
+      this.gods.update(dt, t, bm && bm.visible ? bm.getWorldPosition(this._gp || (this._gp = new THREE.Vector3())) : null, W2.balls.filter((b) => b.state === 'play' || b.state === 'ramp' || b.state === 'magnet').map((b) => ({ x: b.x, y: b.y, speed: b.state === 'ramp' ? b.ramp.v : b.speed })));
     }
     this.titles.update(dt);
 
@@ -1620,13 +1638,13 @@ export class View {
           this.wisps.push({ p0, p1, ctrl, t: 0, dur: 1.1, col: new THREE.Color(GOD[call.god].color) });
         }
       }
-      const q = new THREE.Vector3(), zero = new THREE.Vector3(0, 0.4, 0);
+      const q = VQ, zero = VZ.set(0, 0.4, 0), j = VJ;
       for (const w of this.wisps) {
         w.t += dt;
         const u = Math.min(1, w.t / w.dur), a = 1 - u;
         q.set(0, 0, 0).addScaledVector(w.p0, a * a).addScaledVector(w.ctrl, 2 * a * u).addScaledVector(w.p1, u * u);
         for (let k = 0; k < 3; k++) {
-          const j = new THREE.Vector3(q.x + (Math.random() - 0.5) * 0.5, q.y + (Math.random() - 0.5) * 0.5, q.z + (Math.random() - 0.5) * 0.5);
+          j.set(q.x + (Math.random() - 0.5) * 0.5, q.y + (Math.random() - 0.5) * 0.5, q.z + (Math.random() - 0.5) * 0.5);
           this.emit(j, w.col, zero, 0.7, 0, 2.6);
         }
         if (u >= 1) this.sparks(w.p1.x + W / 2, CY - w.p1.z, 1, '#' + w.col.getHexString(), 4, 6, 4);
@@ -1663,6 +1681,7 @@ export class View {
     this.screenFlash = Math.max(0, this.screenFlash - dt * 1.5);
     this.finish.uniforms.time.value = t % 100;
     this.finish.uniforms.flash.value = this.screenFlash;
+    this.noir = Math.max(0, (this.noir || 0) - realDt * 2.4); this.finish.uniforms.noir.value = Math.min(1, Math.max(this.noir, this.noirPlan || 0));
     this.finish.uniforms.sat.value = 1 - this.desat * 0.85;
     this.finish.uniforms.waveT.value = this.waveT;
     this.finish.uniforms.aspect.value = this.camera.aspect;
@@ -1702,7 +1721,7 @@ export class View {
     }
     for (const o of Object.values(this.slingObjs)) {
       o.hit = Math.max(0, o.hit - dt * 7);
-      o.holder.position.copy(o.base).add(new THREE.Vector3(o.nx * o.hit * 0.6, 0, -o.ny * o.hit * 0.6));
+      o.holder.position.set(o.base.x + o.nx * o.hit * 0.6, o.base.y, o.base.z - o.ny * o.hit * 0.6);
       o.plastic.material.emissiveIntensity = 0.3 + o.hit * 2;
       o.pool.material.opacity = 0.1 + o.hit * 0.7;
     }
@@ -1729,16 +1748,18 @@ export class View {
       {
         const onRamp = W2.balls.some((b) => b.state === 'ramp' && b.ramp.def.id === id);
         const lit = G.state === 'play' ? G.lamp('arrow_' + id) : 1;
-        const c = new THREE.Color();
+        const c = LED_C;
         const speed = onRamp ? 3.2 : lit >= 2 ? 1.4 : 0.5;
         o.ledPh = (o.ledPh || 0) + dt * speed;
-        o.ledPts.forEach((q, k) => {
+        // guirlandes : une image sur deux suffit (une rampe puis l'autre), en jeu l'œil ne voit pas la différence
+        o.ledTour ??= (this.ledN = (this.ledN || 0) + 1);
+        if (onRamp || (this.frame + o.ledTour) % 2 === 0) { o.ledPts.forEach((q, k) => {
           const wave = 0.5 + 0.5 * Math.sin((q.u * 9 - o.ledPh * 4) * Math.PI);
           const lvl = onRamp ? 0.25 + wave * 2.2 : lit ? 0.15 + wave * (lit >= 2 ? 1.3 : 0.6) : 0.12;
           c.copy(o.color).multiplyScalar(lvl + o.hit * 1.5);
           o.leds.setColorAt(k, c);
         });
-        o.leds.instanceColor.needsUpdate = true;
+        o.leds.instanceColor.needsUpdate = true; }
         if (this.rampSigns && this.rampSigns[id]) this.rampSigns[id].emissiveIntensity = 0.45 + (lit >= 2 ? 0.35 + 0.25 * Math.sin(t * 8) : 0) + o.hit * 1.2;
       }
     }
@@ -1813,7 +1834,7 @@ export class View {
       if (sh) {
         const front = sh.t * 90 - 10;
         const k = Math.max(0, 1 - Math.abs(ins.y - front) / 14) * (1 - sh.t / sh.dur);
-        if (k > 0) { target = Math.max(target, 3 * k); col = ins.base.clone().lerp(sh.color, k); }
+        if (k > 0) { target = Math.max(target, 3 * k); col = INS_C.copy(ins.base).lerp(sh.color, k); }
       }
       ins.level += (target - ins.level) * Math.min(1, dt * 22);
       ins.mat.color.copy(col).multiplyScalar(ins.level);
@@ -1845,8 +1866,8 @@ export class View {
       if (!m) continue;
       // traînée d'or toujours présente, plus longue et plus vive quand la bille file
       const k = Math.min(1, sp / 350);
-      this.emit(m.position, this.trailColor || new THREE.Color('#ffcf5a'), new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.4, (Math.random() - 0.5) * 0.6), 0.25 + k * 0.35, 0, 1.0 + k * 1.6);
-      if (sp > 160 && this.frame % 2 === 0) this.emit(m.position, new THREE.Color('#ffffff'), new THREE.Vector3((Math.random() - 0.5) * 3, 1, (Math.random() - 0.5) * 3), 0.3, 4, 2.2);
+      this.emit(m.position, this.trailColor || TRAIL_C, hasard(0.6, 0, 0.4), 0.25 + k * 0.35, 0, 1.0 + k * 1.6);
+      if (sp > 160 && this.frame % 2 === 0) this.emit(m.position, BLANC, hasard(3, 0, 1), 0.3, 4, 2.2);
     }
   }
 
@@ -1858,11 +1879,13 @@ export class View {
       l.intensity = l.userData.base * (1 + l.userData.boost * 8) + (l === this.lights.forge ? l.userData.boost * 60 : 0);
       if (l.userData.boost < 0.05) l.color.lerp(l.userData.color, Math.min(1, dt * 4));
     }
-    let flash = 0; const fc = new THREE.Color(0, 0, 0);
-    for (const f of this.flashes) { f.a -= dt * 1.6; if (f.a > 0) { fc.add(f.color.clone().multiplyScalar(f.a)); flash += f.a; } }
-    this.flashes = this.flashes.filter((f) => f.a > 0);
+    let flash = 0; const fc = FL_C.setRGB(0, 0, 0);
+    if (this.flashes.length) {
+      for (const f of this.flashes) { f.a -= dt * 1.6; if (f.a > 0) { fc.r += f.color.r * f.a; fc.g += f.color.g * f.a; fc.b += f.color.b * f.a; flash += f.a; } }
+      this.flashes = this.flashes.filter((f) => f.a > 0);
+    }
     this.hemi.intensity = this.hemiI + Math.min(flash, 1) * 1.1;
-    this.hemi.color.copy(this.hemiC).lerp(fc.clone().multiplyScalar(1 / Math.max(flash, 1e-3)), Math.min(1, flash));
+    this.hemi.color.copy(this.hemiC).lerp(fc.multiplyScalar(1 / Math.max(flash, 1e-3)), Math.min(1, flash));
     this.key.intensity = this.game.tilted ? 0.5 : this.keyI;
 
   }
@@ -1895,7 +1918,7 @@ export class View {
       if (b.thrown && b.state === 'hop') {
         const c = this._thrC || (this._thrC = new THREE.Color());
         c.set(GOD[b.thrown].color);
-        for (let k = 0; k < 3; k++) this.emit(m.position, c, new THREE.Vector3((Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3), 0.45 + Math.random() * 0.3, 0, 2.4);
+        for (let k = 0; k < 3; k++) this.emit(m.position, c, hasard(3, 3), 0.45 + Math.random() * 0.3, 0, 2.4);
         if (b.thrown === 'zeus' && this.frame % 9 === 0) this.bolt(m.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 4, 2, (Math.random() - 0.5) * 4)), m.position.clone(), '#fff3b0', 0.12, 0.06);
       }
       if (b.state === 'sky') skyBall = b;
@@ -1914,7 +1937,7 @@ export class View {
       const dx = b.rollX, dy = b.rollY;
       if (dx || dy) {
         const d = Math.hypot(dx, dy);
-        m.rotateOnWorldAxis(new THREE.Vector3(-dy, 0, -dx).normalize().applyQuaternion(this.table.quaternion), d / R);
+        m.rotateOnWorldAxis(VQ.set(-dy, 0, -dx).normalize().applyQuaternion(this.table.quaternion), d / R);
         b.rollX = 0; b.rollY = 0;
       }
     }
@@ -1940,7 +1963,7 @@ export class View {
       if (m) m.getWorldPosition(this.cubeCam.position);
     }
     if (!this.cubeOn) return;
-    for (const bm of this.balls.values()) bm.visible = false;
+    for (const bm of this.balls.values()) { bm.userData.vu = bm.visible; bm.visible = false; }
     this.points.visible = false;
     this.titles.root.visible = false;
     if (this.sanct) { this.sanct.root.visible = false; this.sanct.motes.visible = false; this.beasts.root.visible = false; }
@@ -1961,7 +1984,7 @@ export class View {
     r.shadowMap.autoUpdate = au;
     for (const s of Object.values(this.gods.gods)) s.root.visible = true;
     if (this.sanct) { this.beasts.root.visible = (this.detailLevel || 0) < 3; this.sanct.root.visible = true; this.sanct.motes.visible = (this.qualityLevel || 0) < 3; }
-    for (const bm of this.balls.values()) bm.visible = true;
+    for (const bm of this.balls.values()) bm.visible = bm.userData.vu;       // une bille cachée (galerie, cage) le reste
     this.points.visible = true;
     this.titles.root.visible = true;
   }
@@ -2014,7 +2037,7 @@ export class View {
         return { pos: v3(26 + Math.sin(a) * 95, 55 - Math.cos(a) * 95, 58 + Math.sin(this.t * 0.23) * 10), look: v3(26, 60, 4), fov: 42, w: 1, k: 1.2 };
       }
       const [p0, p1, l] = shots[i];
-      return { pos: p0.clone().lerp(p1, k), look: l, fov: 40, w: 1, k: k < 0.04 ? 30 : 3 };
+      return { pos: p0.clone().lerp(p1, k), look: l, fov: 40, w: 1, k: 6 };
     }
     if (!c) return null;
     c.t += dt;
@@ -2029,19 +2052,22 @@ export class View {
         const bp = v3(p.x, p.y, p.h);
         const dir = v3(ahead.x, ahead.y, ahead.h).sub(bp);
         dir.y = 0; if (dir.lengthSq() < 1e-3) dir.set(0, 0, -1); dir.normalize();
-        c.pos = bp.clone().addScaledVector(dir, -15).add(new THREE.Vector3(0, 9, 0));
-        c.look = bp.clone().addScaledVector(dir, 5);
+        // vue de l'intérieur de la table, un peu en retrait : derrière la bille, la caméra traversait la montagne
+        const toC = v3(23.5, 52, p.h).sub(bp); toC.y = 0; toC.normalize();
+        c.pos = bp.clone().addScaledVector(toC, 19).addScaledVector(dir, -5); c.pos.y = Math.max(bp.y + 12, 17);
+        c.look = bp.clone().addScaledVector(dir, 3);
       }
       if (c.pos) pose = { pos: c.pos, look: c.look, fov: 50 };
     } else if (c.kind === 'sky') {
       // Char d'Hélios : caméra du côté de la table (jamais derrière le fronton), qui regarde la bille et devant
       const b = c.ball;
-      if (!b || b.state !== 'sky') { c.ending = (c.ending || 0) + dt; done = c.ending > 0.7; }
+      if (!b || b.state !== 'sky') { c.ending = (c.ending || 0) + dt; done = c.ending > (c.fixe ? 0.1 : 0.7); }
       else {
         const sd = b.sky.def;
         if (sd.id === 'hermes') {
+          c.fixe = true;      // looping court : la vue rend la main dès que la bille en sort
           // looping : vue fixe de trois quarts, depuis le plateau, sur tout le looping
-          c.pos = v3(41, 34, 27); c.look = v3(57, 53, 12.5); c.fov = 46;
+          c.pos = v3(38 + Math.min(1, c.t / 3) * 5, 32, 27); c.look = v3(56, 53, 12.5).lerp(this.balls.get(b.id)?.position || v3(56, 53, 12.5), 0.45); c.fov = 50;
         } else {
           const p = rampAt(sd, b.sky.s), ahead = rampAt(sd, Math.min(sd.len, b.sky.s + 10));
           const bp = v3(p.x, p.y, p.h);
@@ -2054,7 +2080,7 @@ export class View {
     } else if (c.kind === 'rescue') {
       // contre-plongée depuis le tablier : la bille figée, le plateau et le dieu derrière
       const u = Math.min(1, c.t / 2.5);
-      pose = { pos: v3(23.5 + Math.sin(c.t * 0.7) * 4, -16 + u * 3, 10 + u * 3), look: v3(23.5, 18 + u * 6, 7), fov: 54 };
+      pose = { pos: v3(23.5 + Math.sin(c.t * 0.7) * 4, -29 + u * 3, 15 + u * 2), look: v3(23.5, 14 + u * 3, 9.5), fov: 56 };
       done = c.t > c.dur;
     } else if (c.kind === 'forge') {
       // travelling circulaire autour de la forge, Arès et son temple en fond
@@ -2087,14 +2113,15 @@ export class View {
       done = c.t > c.dur;
     } else if (c.kind === 'multiball') {
       const keys = [[v3(-14, 18, 26), v3(26, 52, 0)], [v3(10, 74, 30), v3(26, 116, 18)], [v3(64, 48, 32), v3(28, 70, 0)]];
-      const u = Math.min(0.999, c.t / c.dur) * (keys.length - 1), i = Math.floor(u), f = u - i, e = f * f * (3 - 2 * f);
-      pose = { pos: keys[i][0].clone().lerp(keys[i + 1][0], e), look: keys[i][1].clone().lerp(keys[i + 1][1], e), fov: 46 };
+      // une seule courbe, sans arrêt au point intermédiaire
+      const C = c.courbes || (c.courbes = [0, 1].map((k) => new THREE.CatmullRomCurve3(keys.map((q) => q[k])))), u = Math.min(1, c.t / c.dur), e = u * u * (3 - 2 * u);
+      pose = { pos: C[0].getPoint(e), look: C[1].getPoint(e), fov: 46 };
       done = c.t > c.dur;
     }
     // une bille revient en jeu : on rend la main au joueur
     if (c.kind !== 'tunnel' && c.kind !== 'sky' && c.kind !== 'focus' && !this.safeForCine()) done = true;
     const target = done ? 0 : (c.maxW || 1);
-    c.w += (target - c.w) * Math.min(1, dt * (done ? 5 : 3));
+    c.w += (target - c.w) * (1 - Math.exp(-dt * (done ? 5 : c.kind === 'rescue' ? 4.5 : 3)));
     if (done && c.w < 0.02) { this.cine = null; return null; }
     return pose ? { ...pose, w: c.w, k: 5 } : null;
   }
@@ -2108,6 +2135,9 @@ export class View {
       if (this.camera.fov !== (d.fov || 40)) { this.camera.fov = d.fov || 40; this.camera.updateProjectionMatrix(); }
       return;
     }
+    // écran titre : chaque plan se ferme et s'ouvre en fondu au lieu d'un déplacement brutal
+    if (this.game.state !== 'play') { const D = 7.5, i = Math.floor(this.t / D), k = (this.t % D) / D; if (i !== this.planTitre) { if (this.planTitre !== undefined) this.coupe(); this.planTitre = i; } this.noirPlan = Math.max(0, (k - 0.95) / 0.05); }
+    else { this.planTitre = undefined; this.noirPlan = 0; }
     const g = this.gamePose();
     // une cinématique défaillante ne doit jamais figer le jeu : on l'abandonne
     let c = null;
@@ -2118,15 +2148,16 @@ export class View {
       pos = g.pos.clone().lerp(c.pos, w); look = g.look.clone().lerp(c.look, w); fov = g.fov + (c.fov - g.fov) * w; k = c.k;
     }
     this.table.localToWorld(pos); this.table.localToWorld(look);
-    if (!this.camPos) { this.camPos = pos.clone(); this.camLook = look.clone(); }
+    if (!this.camPos) { this.camPos = pos.clone(); this.camLook = look.clone(); this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
     { const e = this._ec || (this._ec = new THREE.Vector3()); e.copy(g.pos); if (c) this.table.localToWorld(e); this.ecart = e.distanceTo(this.camPos); }
-    this.camPos.lerp(pos, Math.min(1, dt * k));
-    this.camLook.lerp(look, Math.min(1, dt * k));
+    // suivi indépendant du nombre d'images par seconde : même mouvement à 30, 60 ou 144 i/s
+    const s = 1 - Math.exp(-dt * k); this.camPos.lerp(pos, s); this.camLook.lerp(look, s);
     this.shakeV = Math.max(0, this.shakeV - dt * 2.5);
-    const sh = new THREE.Vector3((Math.random() - 0.5) * this.shakeV, (Math.random() - 0.5) * this.shakeV, (Math.random() - 0.5) * this.shakeV).add(this.shake.clone().multiplyScalar(this.shakeV));
+    // secousse : oscillation souple (le tirage au hasard à chaque image faisait grésiller le cadre)
+    const q = (this.tr = (this.tr || 0) + dt), a = this.shakeV * 0.36, sh = VQ.set(Math.sin(q * 61) + Math.sin(q * 37 + 1), Math.sin(q * 53 + 2) + Math.sin(q * 29), Math.sin(q * 47 + 4) + Math.sin(q * 71)).multiplyScalar(a * 0.6).addScaledVector(this.shake, this.shakeV);
     this.camera.position.copy(this.camPos).add(sh);
     this.camera.lookAt(this.camLook);
-    if (Math.abs(this.camera.fov - fov) > 0.01) { this.camera.fov += (fov - this.camera.fov) * Math.min(1, dt * 3); this.camera.updateProjectionMatrix(); }
+    if (Math.abs(this.camera.fov - fov) > 0.01) { this.camera.fov += (fov - this.camera.fov) * (1 - Math.exp(-dt * 3)); this.camera.updateProjectionMatrix(); }
   }
 }
 

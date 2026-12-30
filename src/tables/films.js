@@ -39,6 +39,9 @@ export function filmsGrenier(vue) {
       { d: 3.6, cam: (u) => ({ pos: tour(12.5, 1.6 + 1.6 * u, -2.5 + u * 1.5), look: v3(X, Y, 5.4), fov: 56 }) },
       { d: 2.4, cam: (u) => ({ pos: entre([X + 6, 8, 20], [X, 0, 34], u), look: v3(X, Y, 3), fov: 46 }) }] },
     // la pendule, le train, le cheval à bascule
+    // le petit train vu de sa locomotive ; le cerf-volant devant la lune
+    train: { plans: [{ d: 3.2, cam: (u) => { const a = vue.tour - 0.35 + u * 0.2, p = vue.ovale(a, new THREE.Vector3()), l = vue.ovale(vue.tour, new THREE.Vector3()); return { pos: p.setY(6.5 - u).add(new THREE.Vector3(0, 0, 7)), look: l.setY(1.6), fov: 50 }; } }, { d: 2.6, cam: (u) => ({ pos: entre([10, 92, 15], [30, 94, 13], u), look: vue.ovale(vue.tour - 0.3, new THREE.Vector3()).setY(1.5), fov: 44 }) }] },
+    cerf: { plans: [{ d: 3, cam: (u) => ({ pos: entre([24, 96, 13], [18, 102, 17], u), look: vue.kite.position.clone(), fov: 46 }) }, { d: 2.6, cam: (u) => ({ pos: entre([2, 92, 16], [24, 88, 22], u), look: entre([14, 120, 18], [26, 120, 15], u), fov: 48 }) }] },
     horloge: { plans: [{ d: 3.4, cam: (u) => ({ pos: entre([20, 92, 20], [25, 100, 17], u), look: v3(26, 118.5, 13.5), fov: 46 }) }, { d: 3.4, cam: (u) => ({ pos: entre([2, 102, 6], [16, 104, 9], u), look: entre([14, 118, 2], [40, 118, 4], u), fov: 48 }) }] },
     recre: { plans: [{ d: 3, cam: (u) => ({ pos: entre([30, -4, 20], [24, 34, 13], u), look: entre([25, 40, 1], [24, 74, 3], u), fov: 50 }) }, { d: 3.4, cam: (u) => ({ pos: entre([52, 40, 20], [44, 84, 26], u), look: entre([30, 60, 3], [26, 118, 14], u), fov: 50 }) }] },
   };
@@ -48,12 +51,14 @@ export function filmsGrenier(vue) {
 export class Projecteur {
   constructor(vue, films) { this.v = vue; this.films = films; this.f = null; this.rep = 0; this.dernier = -99; }
   // rend vrai si le film démarre
-  lancer(nom, o = {}) { const v = this.v, F = this.films[nom]; if (!F || this.f || v.camMode === 2 || v.game.state !== 'play' || v.muet) return false; this.f = { ...F, nom, t: 0, i: 0, ti: 0, neuf: true, ...o }; this.dernier = v.game.time; v.cine = null; if (F.s0 !== undefined) { v.course.film = { bille: true, feu: F.feu, grille: F.grille }; v.course.gs = F.s0; v.course.gv = F.vit(0); } if (o.debut) o.debut(); return true; }
+  lancer(nom, o = {}) { const v = this.v, F = this.films[nom]; if (!F || this.f || v.camMode === 2 || v.game.state !== 'play' || v.muet) return false; this.f = { ...F, nom, t: 0, i: 0, ti: 0, neuf: true, ...o }; this.dernier = v.game.time; v.cine = null; v.coupe(); if (F.s0 !== undefined) { v.course.film = { bille: true, feu: F.feu, grille: F.grille }; v.course.gs = F.s0; v.course.gv = F.vit(0); } if (o.debut) o.debut(); return true; }
   passer() { if (this.f && this.f.t > 1) this.finir(); }
   finir() {
-    const v = this.v, f = this.f; if (!f) return; this.f = null; this.rep = 0.0001; v.camPos = null; v.finish.uniforms.flash.value = 0; v.screenFlash = 0.35;
+    const v = this.v, f = this.f; if (!f) return; this.f = null; this.rep = 0.0001; v.coupe();
     if (v.course) { v.course.film = null; v.course.feux = 0; } if (f.fin) f.fin(); if (v.game.apresFilm) v.game.apresFilm();
   }
+  // partie quittée : le film s'arrête net, sans rien déclencher
+  arreter() { this.f = null; this.rep = 0; this.dernier = -99; if (this.v.course) { this.v.course.film = null; this.v.course.feux = 0; } }
   // 0 pendant le film et le temps que l'œil retrouve le plateau, puis le temps redémarre progressivement
   temps() { if (this.f) return 0; if (!this.rep) return 1; if (this.rep < 1.3) return 0; const u = (this.rep - 1.3) / 1.7; return 0.22 + 0.78 * pas(u); }
   maj(dt) {

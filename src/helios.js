@@ -171,6 +171,8 @@ export function buildHelios(view, v3, M) {
       sunMat.uniforms.uT.value = t;
       sunMat.uniforms.uA.value = 0.55 + litK * 0.25 + sunFlash * 1.4 + 0.05 * Math.sin(t * 2);
       sunHalo.material.opacity = 0.25 + litK * 0.15 + sunFlash * 0.6;
+      // caméra tout près (elle suit la bille devant le soleil) : l'astre s'adoucit au lieu d'éblouir
+      { const d = sun.getWorldPosition(tmp).distanceTo(view.camera.position), k = Math.max(0.22, Math.min(1, (d - 12) / 55)); sunMat.uniforms.uA.value *= k; sunHalo.material.opacity *= k; }
       sun.lookAt(view.camera.position);
       sunRing.quaternion.copy(sun.quaternion);
       for (const g of gates) {

@@ -9,10 +9,12 @@ mkdirSync(out, { recursive: true });
 const steps = JSON.parse(process.argv[3] || '[]');
 const port = 9333 + Math.floor(Math.random() * 300);
 const prof = 'C:/tmpc/olp' + port;
-const url = new URL('../index.html', import.meta.url).href + (process.env.Q || '');
+const url = (process.env.PAGE || new URL('../index.html', import.meta.url).href) + (process.env.Q || '');
+// attention : GPU=intel n'est PAS respecté par Chrome sur certains PC à deux cartes ;
+// carte graphique occupée = ne pas mettre GPU du tout (rendu logiciel, sur le processeur)
 const chrome = spawn('C:/Program Files/Google/Chrome/Application/chrome.exe', [
   '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${prof}`, '--window-size=' + (process.env.TAILLE || '1600,900'),
-  ...(process.env.GPU ? ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-frame-rate-limit', '--disable-gpu-vsync', ...(process.env.GPU === 'intel' ? ['--force_low_power_gpu'] : ['--force_high_performance_gpu'])] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']), '--autoplay-policy=no-user-gesture-required', 'about:blank'], { stdio: 'ignore' });
+  ...(process.env.GPU ? ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-frame-rate-limit', '--disable-gpu-vsync', ...(process.env.GPU === 'intel' ? ['--force_low_power_gpu'] : ['--force_high_performance_gpu'])] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']), '--enable-precise-memory-info', '--autoplay-policy=no-user-gesture-required', 'about:blank'], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let ws;
 for (let i = 0; i < 40; i++) {

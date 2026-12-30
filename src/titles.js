@@ -115,9 +115,9 @@ export class Titles {
     for (const it of this.items) it.t = Math.max(it.t, it.dur - 0.25);
     const col = new THREE.Color(color);
     const mk = (o) => new THREE.MeshStandardMaterial({ transparent: true, depthTest: false, depthWrite: false, ...o });
-    const face = mk({ color: '#ffe7a6', metalness: 1, roughness: 0.18, emissive: col, emissiveIntensity: 0.55 });
+    const face = mk({ color: this.discret ? '#ffe7a6' : '#d2a850', metalness: 1, roughness: 0.45, emissive: col, emissiveIntensity: 0.3 });
     const side = mk({ color: '#a8701c', metalness: 1, roughness: 0.3, emissive: col, emissiveIntensity: 0.25 });
-    const subFace = mk({ color: '#fff6dc', metalness: 0.6, roughness: 0.3, emissive: '#ffffff', emissiveIntensity: 0.35 });
+    const subFace = mk({ color: '#fff6dc', metalness: 0.6, roughness: 0.3, emissive: '#ffffff', emissiveIntensity: this.discret ? 0.35 : 0.12 });
     const size = big ? 4.6 : small ? 2.6 : 3.6;
     const g = new THREE.Group();
     const main = this.text(text, size, face, side);
@@ -129,7 +129,7 @@ export class Titles {
       g.add(subMesh);
     }
     // halo et anneau
-    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, color: col.clone().multiplyScalar(1.6), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false }));
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, color: col.clone().multiplyScalar(0.9), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false }));
     halo.scale.set(main.userData.w * 1.5, size * 3.5, 1); halo.position.z = -3; halo.renderOrder = 999;
     g.add(halo);
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 64), new THREE.MeshBasicMaterial({ color: col.clone().multiplyScalar(1.1), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false }));
@@ -161,9 +161,9 @@ export class Titles {
       const op = Math.min(1, kin * 1.5) * (1 - out);
       for (const m of it.mats) { m.opacity = op; }
       // reflet qui balaie les lettres
-      it.mats[0].emissiveIntensity = 0.45 + Math.max(0, Math.sin(t * 3.2 - 1)) * 0.9;
+      it.mats[0].emissiveIntensity = (this.discret ? 0.45 : 0.26) + Math.max(0, Math.sin(t * 3.2 - 1)) * (this.discret ? 0.55 : 0.3);
       if (it.subMesh) it.subMesh.position.x = (1 - kin) * 12;
-      it.halo.material.opacity = op * (this.discret ? 0.16 : 0.55); if (this.discret) it.mats[0].emissiveIntensity *= 0.45;
+      it.halo.material.opacity = op * (this.discret ? 0.16 : 0.12); if (this.discret) it.mats[0].emissiveIntensity *= 0.45;
       const rk = Math.min(1, t / 0.9);
       it.ring.scale.setScalar(4 + rk * it.main.userData.w * 0.55);
       it.ring.material.opacity = (1 - rk) * (1 - rk) * 0.35;

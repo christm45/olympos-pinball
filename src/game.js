@@ -74,6 +74,9 @@ export class Game {
     this.lockLit = false;
     this.giftCount = 0;
     this.divineMB = false;
+    this.finale = false;          // l'Ascension est en cours (ascension : elle est gagnée)
+    this.finales = 0;
+    this.plungerHeld = false; this.plungerPull = 0;
     this.resetBallState();
   }
 
@@ -100,7 +103,7 @@ export class Game {
     this.pendingLaunches = 0;
     this.endingBall = false;
     for (const f of this.w.flippers) f.enabled = true;
-    for (const m of this.w.magnets) m.on = false;
+    this.w.liberer();
     this.pillarUntil = 0;
     this.w.pillar.enabled = false;
     if (this.call) this.fx('callEnd', { god: this.call.god });
@@ -616,8 +619,7 @@ export class Game {
     if (this.state !== 'play' || this.endingBall) return;
     this.mbActive = true;
     this.divineMB = true;
-    this.deluge = true;
-    this.mbReady = false;
+    this.deluge = true;              // une Titanomachie ou une Ascension déjà gagnée reste prête pour après
     for (const m of MAJOR) this.jackpotLit[m] = true;
     this.superLit = false;
     this.jackpots = 0;
@@ -639,7 +641,6 @@ export class Game {
     if (this.mbActive || this.state !== 'play' || this.tilted || this.endingBall) return;
     this.mbActive = true;
     this.divineMB = true;
-    this.mbReady = false;
     for (const m of MAJOR) this.jackpotLit[m] = true;
     this.superLit = false;
     this.jackpots = 0;
@@ -774,7 +775,7 @@ export class Game {
     if (this.mbActive && this.jackpotLit[id]) {
       this.jackpotLit[id] = false;
       this.jackpots++;
-      const v = (1000000 + 250000 * this.jackpots) * (this.ascension ? 2 : 1) * (this.divineMB ? 2 : 1);
+      const v = (1000000 + 250000 * this.jackpots) * (this.finale ? 2 : 1) * (this.divineMB ? 2 : 1);
       this.add(v);
       this.msg('JACKPOT', fmt(v * this.level), { dur: 2, style: 'flash' });
       this.fx('title', { text: 'JACKPOT', sub: fmt(v * this.level), color: GOD[god].color });
@@ -800,7 +801,7 @@ export class Game {
       this.progress('hades', 1);
       if (this.mbActive && this.superLit) {
         this.superLit = false;
-        const v = 5000000 * (this.ascension ? 2 : 1);
+        const v = 5000000 * (this.finale ? 2 : 1);
         this.add(v);
         this.msg('SUPER JACKPOT', fmt(v * this.level), { dur: 3, style: 'flash' });
         this.fx('title', { text: 'SUPER JACKPOT', sub: fmt(v * this.level), color: '#ffffff', big: true });
@@ -867,7 +868,7 @@ export class Game {
         this.ascension = true;
         this.mbReady = true;
         this.after(2.5, () => this.msg('ASCENSION', "PORTAIL D'HADÈS → OLYMPE", { dur: 3, style: 'flash' }));
-      } else if ((done === 3 || done === 6) && !this.mbActive) {
+      } else if (done === 3 || done === 6) {
         this.mbReady = true;
         this.after(2.5, () => this.msg('TITANOMACHIE', "PRÊTE AU PORTAIL D'HADÈS", { dur: 2.8, style: 'flash' }));
       }
@@ -881,6 +882,8 @@ export class Game {
   startMultiball() {
     this.mbReady = false;
     this.mbActive = true;
+    this.finale = this.ascension;
+    if (this.finale) this.finales++;
     const extra = this.ascension ? 3 : 2;
     this.msg(this.ascension ? 'ASCENSION' : 'TITANOMACHIE', 'MULTIBALL !', { dur: 3, style: 'flash' });
     this.fx('title', { text: this.ascension ? 'ASCENSION' : 'TITANOMACHIE', sub: 'MULTIBALL', color: '#ffd23f', big: true });
@@ -901,7 +904,13 @@ export class Game {
     this.jackpotLit = {};
     this.superLit = false;
     this.msg('FIN DU MULTIBALL', `${this.jackpots} JACKPOT${this.jackpots > 1 ? 'S' : ''}`, { dur: 2 });
-    if (this.ascension) {
+    this.finirFinale();
+  }
+
+  // niveau suivant seulement après l'Ascension elle-même : gagnée pendant un autre multibille, elle était sautée
+  finirFinale() {
+    if (this.finale) {
+      this.finale = false;
       this.ascension = false;
       this.level++;
       for (const g of GODS) { this.godDone[g.id] = false; this.godProg[g.id] = 0; }
@@ -913,6 +922,7 @@ export class Game {
   endBall() {
     if (this.endingBall) return;
     this.endingBall = true;
+    this.finirFinale();           // billes perdues toutes ensemble, ou tilt
     this.mbActive = false;
     this.divineMB = false;
     this.deluge = false;

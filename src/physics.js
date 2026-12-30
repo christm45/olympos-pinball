@@ -181,6 +181,13 @@ export class World {
     return seg;
   }
 
+  // tout est rendu à zéro entre deux billes ou deux parties (un aimant qui tenait une bille restait bloqué)
+  liberer() {
+    for (const m of this.magnets) { m.on = false; m.held = null; }
+    if (this.disc) this.disc.inside.clear();
+    this.slingCooldown = {};
+  }
+
   emit(type, data = {}) { this.events.push({ type, ...data }); }
   takeEvents() { const e = this.events; this.events = []; return e; }
 
@@ -217,6 +224,7 @@ export class World {
 
   // replace une bille en jeu (téléportation, sortie d'un portail…)
   place(b, x, y, vx = 0, vy = 0) {
+    if (b.magnet) b.magnet.held = null;
     b.x = x; b.y = y; b.h = 0; b.vx = vx; b.vy = vy;
     b.state = 'play'; b.magnet = null; b.hopA = null; b.rescueTo = null;
     b.inside.clear();
@@ -346,6 +354,7 @@ export class World {
   }
 
   step(dt) {
+    if (!(dt > 0)) return;      // plateau figé (film) : un pas nul donnait 0/0 aux obstacles mobiles, et NaN à la bille qui les touche
     const n = Math.max(1, Math.ceil(dt / SUBSTEP));
     const h = dt / n;
     for (let i = 0; i < n; i++) this.substep(h);

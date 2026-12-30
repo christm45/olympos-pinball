@@ -217,7 +217,7 @@ export class VueTheme extends View {
       case 'kickback': { const k = this.T.kickbacks.find((q) => q.id === d.id); if (k) { cb.burst(w.kick, A, k.x, k.y + 4, 4, 5); cb.puff(k.x, k.y, 1, 5, '#ffffff', 4); this.sparks(k.x, k.y, 1, A, 22, 14, 10); } break; }
       case 'hopDone': if (d.ball) this.ring(d.ball.x, d.ball.y, A, 5, 0.4); break;
       case 'rampEnter': { const o = this.rampObjs[d.id]; if (o) o.hit = 1; this.trainVite = this.t + 4; if (m) this.course.turbo(0.5); if (d.ball && Math.random() < 0.35) this.startCine('ramp', { ball: d.ball }); break; }
-      case 'shot': { const c = (GOD[d.god] || GOD.orbits).color, r = this.rampObjs[d.id]; if (r) r.hit = 1; const [x, y] = r ? (d.id === 'rampA' ? [m ? 23.5 : 12.5, 56] : [34.5, 58]) : [d.id === 'orbitL' ? 2.75 : 44.25, 66]; this.sparks(x, y, 3, c, 22, 15, 12); this.ring(x, y, c, 7, 0.5); this.flashLight(x < 23 ? 'gauche' : 'droite', 1, c); this.reagir(m ? 'zaz' : 'filou', 0.7); if (m) { this.course.turbo(0.7); if (d.film && this.film(d.id === 'rampA' ? 'looping' : 'canyon')) break; if (d.id === 'rampA') this.course.lancer('saut', { sens: 1, tonneau: true, zaz: true }); else if (d.id === 'rampB') this.course.lancer('saut', { sens: -1, tonneau: true }); else this.course.lancer('piste', { zaz: true }); } break; }
+      case 'shot': { const c = (GOD[d.god] || GOD.orbits).color, r = this.rampObjs[d.id]; if (r) r.hit = 1; const [x, y] = r ? (d.id === 'rampA' ? [m ? 23.5 : 12.5, 56] : [34.5, 58]) : [d.id === 'orbitL' ? 2.75 : 44.25, 66]; this.sparks(x, y, 3, c, 22, 15, 12); this.ring(x, y, c, 7, 0.5); this.flashLight(x < 23 ? 'gauche' : 'droite', 1, c); this.reagir(m ? 'zaz' : 'filou', 0.7); if (m) { this.course.turbo(0.7); if (d.film && this.film(d.id === 'rampA' ? 'looping' : 'canyon')) break; if (d.id === 'rampA') this.course.lancer('saut', { sens: 1, tonneau: true, zaz: true }); else if (d.id === 'rampB') this.course.lancer('saut', { sens: -1, tonneau: true }); else this.course.lancer('piste', { zaz: true }); } else if (d.film && r) this.film(d.id === 'rampA' ? 'train' : 'cerf'); break; }
       case 'scoop': { const s = this.T.scoop; this.scoopObj.hit = 1; cb.burst(w.scoop, A, s.x, s.y, 6, 6); cb.puff(s.x, s.y, 1, 7, m ? '#d8c0a8' : '#e8dcff', 5); this.startCine('trou', { dur: 2.6 }); this.reagir(m ? 'brick' : 'pompon'); break; }
       case 'eject': { const s = this.T.scoop; this.sparks(s.x, s.y, 1.5, A, 24, 16, 10); cb.puff(s.x, s.y, 1, 4, '#ffffff', 5); break; }
       case 'god': { const c = (GOD[d.god] || GOD.bumpers).color; if (GOD[d.god]) this.floatIcon(d.god, true); this.lampShow(c, 1.8); fete(c, 0.7); this.wave(); this.reagir(null, 1); if (m) { this.course.turbo(1); this.course.bouquet(2); } break; }
@@ -226,7 +226,7 @@ export class VueTheme extends View {
       case 'momentStart': this.lampShow(this.th.moment.couleur, 1.6); this.wave(); this.reagir(null, 1); this.globalFlash(A, 0.3); if (m) this.course.turbo(1); this.film(m ? 'depart' : 'horloge'); break;
       case 'momentStep': this.coup = 0.9; if (m) this.course.turbo(0.8); this.ring(23.5, m ? 36 : 39, this.th.moment.couleur, 12, 0.6); this.sparks(26, 108, 9, this.th.moment.couleur, 26, 15, 10); this.reagir(m ? 'lezarde' : 'tic', 1); break;
       case 'momentWin': this.fete = 9; if (m) { this.course.fete = 9; this.course.turbo(1); } if (d.film) this.film(m ? 'victoire' : 'horloge', { fin: () => m && this.course.bouquet(4) }); else if (m) this.course.bouquet(4); fete(this.th.moment.couleur, 2.4); this.wave(); this.shakeIt(0.8); this.lampShow('#ffffff', 2.4); cb.burst(w.big, this.th.moment.couleur, 23.5, 62, 10, 13); this.reagir(null, 1.4); for (const n of Object.keys(this.gods.gods)) cb.stars(n, 3); break;
-      case 'manege': { const b = d.ball; this.manege.bille = b; this.reagir(null, 1); this.sparks(this.T.disc.x, this.T.disc.y, 2, A, 30, 14, 12); this.ring(this.T.disc.x, this.T.disc.y, A, 12, 0.8); this.film('manege', { fin: d.fin }) || setTimeout(d.fin, 2600); break; }
+      case 'manege': { const b = d.ball; this.manege.bille = b; this.reagir(null, 1); this.sparks(this.T.disc.x, this.T.disc.y, 2, A, 30, 14, 12); this.ring(this.T.disc.x, this.T.disc.y, A, 12, 0.8); this.film('manege', { fin: d.fin }) || (d.fin && this.game.after(2.6, d.fin)); break; }
       case 'sauvetage': sauveteur(this, d); break;
       case 'sauvetageGagne': sauveteur(this); this.lampShow(this.th.sauvetage.couleur, 1.6); break;
       case 'passer': this.projo.passer(); break;
@@ -247,8 +247,14 @@ export class VueTheme extends View {
   cinePose(dt) {
     const c = this.cine, film = this.projo.camera(); if (film) return film;
     // caméra embarquée, une séquence sur deux à l'écran titre
-    if (this.mesa && this.game.state !== 'play' && Math.floor(this.t / 7.5) % 2 === 1) return { ...this.course.camera(), w: 1, k: (this.t / 7.5) % 1 < 0.05 ? 30 : 9 };
+    if (this.mesa && this.game.state !== 'play' && Math.floor(this.t / 7.5) % 2 === 1) return { ...this.course.camera(), w: 1, k: 9 };
     if (c && c.kind === 'rescue' && this.game.state === 'play') { const r = super.cinePose(dt), m = this.secours && this.secours.vol && this.secours.vol.b && this.balls.get(this.secours.vol.b.id); if (r) { r.pos = v3(23.5 + Math.sin(c.t * 0.7) * 5, -30, 19); const l = c.suit || (c.suit = v3(23.5, 14, 4)); if (m && this.secours.vol.pris) l.lerp(m.position, Math.min(1, dt * 3)); r.look = l.clone(); r.fov = 50; } return r; }
+    // gros plan sur une bille tenue ou qui passe sous le plateau : la caméra se penche sur elle, puis recule
+    if (c && c.kind === 'gros' && this.game.state === 'play') {
+      c.t += dt; const b = c.ball, fin = c.t > c.dur || !b || (b.state !== 'held' && b.state !== 'under'); c.w += ((fin ? 0 : c.maxW) - c.w) * (1 - Math.exp(-dt * (fin ? 5 : 3.4))); if (fin && c.w < 0.02) { this.cine = null; return null; }
+      if (!fin) { const y = Math.max(b.y, 18), p = b.vue || v3(b.x, b.y, 2); c.look ? c.look.lerp(p, Math.min(1, dt * 4)) : (c.look = p.clone()); const q = v3(b.x > 52 ? b.x : b.x * 0.55 + 10.6, y - 25, 19); c.pos ? c.pos.lerp(q, Math.min(1, dt * 3)) : (c.pos = q); }
+      return { pos: c.pos.clone(), look: c.look.clone(), fov: 44, w: c.w, k: 6 };
+    }
     if (!c || c.kind !== 'trou' || this.game.state !== 'play') return super.cinePose(dt);
     c.t += dt; const s = this.T.scoop, fin = c.t > c.dur || !this.safeForCine(); c.w += ((fin ? 0 : 0.8) - c.w) * Math.min(1, dt * (fin ? 5 : 3)); if (fin && c.w < 0.02) { this.cine = null; return null; }
     return { pos: v3(s.x + (this.mesa ? 10 : 5), s.y - 19, 15), look: v3(s.x, s.y, 2.5), fov: 44, w: c.w, k: 5 };

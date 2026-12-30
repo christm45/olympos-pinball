@@ -3,6 +3,9 @@ let KEY = 'olympos.scores', HIGH = 'olympos.high';
 const MAX = 10;
 // chaque table garde son propre tableau d'honneur
 export function tableScores(id) { KEY = `olympos.scores.${id}`; HIGH = `olympos.high.${id}`; }
+// reprise de l'ancien record unique, une seule fois à l'ouverture de la page : reprise à chaque lecture, le record de la
+// toute première partie passait pour un « ancien record » et la partie s'inscrivait deuxième derrière elle-même
+let reprise = false;
 
 export function loadScores() {
   let list = [];
@@ -10,10 +13,12 @@ export function loadScores() {
   if (!Array.isArray(list)) list = [];
   list = list.filter((s) => s && Number.isFinite(s.score));
   // reprise de l'ancien record unique
-  if (!list.length) {
+  if (!reprise && !list.length) {
     const high = Number(localStorage.getItem(HIGH) || 0);
     if (high > 0) list.push({ name: 'Ancien record', score: high, date: '', gods: null, asc: false });
+    if (list.length) saveScores(list);
   }
+  reprise = true;
   return list.sort((a, b) => b.score - a.score).slice(0, MAX);
 }
 

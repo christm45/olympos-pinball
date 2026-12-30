@@ -141,6 +141,8 @@ export class VueMonde extends VueTheme {
   }
 
   fx(name, d = {}) {
+    // la bille est prise (trompe, crocodile, canon) ou file sous le plateau : la caméra se penche dessus
+    if (d.ball && ['trompe', 'croco', 'charge', 'portalIn', 'navette'].includes(name) && (d.ball.state === 'held' || d.ball.state === 'under') && !(this.th.id === 'fete')) this.startCine('gros', { ball: d.ball, dur: 6, maxW: name === 'charge' ? 0.45 : 0.8 });
     if (effets(this, name, d)) return;
     const D = this.D, A = this.th.accent, cb = this.cartoon, w = this.th.mots, R = D.roles, col = this.th.moment.couleur;
     switch (name) {

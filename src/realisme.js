@@ -138,6 +138,8 @@ export async function objet(nom, taille, teinte) {
   const g = await (modeles[nom] || (modeles[nom] = chargeur.parseAsync(octets(R['obj_' + nom]), '').then((q) => q.scene))), o = g.clone(true), b = new THREE.Box3().setFromObject(o), s = b.getSize(new THREE.Vector3()), c = b.getCenter(new THREE.Vector3()), k = taille / Math.max(s.x, s.y, s.z), r = new THREE.Group();
   o.position.sub(new THREE.Vector3(c.x, b.min.y, c.z)); r.add(o); r.scale.setScalar(k); r.traverse((m) => { if (!m.isMesh) return; m.castShadow = m.receiveShadow = true; const M = m.material; M.envMapIntensity = 1.3; if (M.transmission) { M.transmission = 0; M.transparent = true; M.opacity = 0.35; } if (M.map) M.map.anisotropy = 4; if (teinte) { m.material = M.clone(); m.material.color.set(teinte); m.material.map = null; m.material.metalness = 0; m.material.metalnessMap = null; } }); const w = new THREE.Group(); w.add(r); return w;
 }
+// lumière d'ambiance de la table (refaite aussi quand la carte graphique a redémarré)
+export async function eclairage(v) { const id = v.th ? v.th.id : 'olympe', L = LIEUX[id]; if (L) await eclairer(v, id, L.env); }
 export async function realisme(v) {
   const id = v.th ? v.th.id : 'olympe', L = LIEUX[id]; if (!L) return;
   if (!v.mobile) uGrain.value.image = await image('grain').then((i) => { uGrain.value.needsUpdate = true; return i; });

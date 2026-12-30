@@ -28,12 +28,14 @@ const sound = th ? new SonTheme(th) : new Sound();
 const dmd = new DMD($('dmd'));
 let view = null;
 let paused = false;
+let partie = 0;      // numéro de la partie en cours
 
 const hooks = {
   sfx: (n, o) => { sound.play(n, o); padRumble(n); },
   fx: (n, o) => view && view.fx(n, o),
   dmd,
-  onGameOver: (record) => setTimeout(() => endOfGame(record), 3500),
+  // l'écran de fin n'arrive que si la partie est toujours terminée (une nouvelle partie a pu être lancée entre-temps)
+  onGameOver: (record) => { const n = partie; setTimeout(() => { if (n === partie && game.state === 'over') endOfGame(record); }, 3500); },
 };
 const game = th ? creerJeu(world, table, hooks, th) : new Game(world, table, hooks);
 view = new (!th ? View : MONDES[th.id] ? VueMonde : VueTheme)($('stage'), table, world, game, th);
@@ -125,7 +127,7 @@ function endOfGame(record) {
   const score = game.score, rank = rankOf(score);
   const gods = Object.values(game.godDone || {}).filter(Boolean).length;
   if (rank < 0) { showTitle('Fin de partie'); return; }
-  naming = { score, gods, asc: !!game.ascension };
+  naming = { score, gods, asc: !!(game.finales || game.ascension) };
   showTitle(record ? 'Nouveau record !' : 'Fin de partie');
   $('neTitle').textContent = `${fmt(score)} : ${rank + 1}${rank ? 'e' : 'er'} au Tableau d'honneur. Ton nom :`;
   $('nameEntry').classList.remove('hidden');
@@ -152,7 +154,10 @@ function startGame() {
   $('title').classList.add('hidden');
   $('pause').classList.add('hidden');
   paused = false;
+  partie++;
   dmd.clearQueue();
+  activePointers.clear();
+  view.remiseAZero();
   game.start();
   view.warmShaders();
 }
@@ -160,11 +165,19 @@ function togglePause(force) {
   if (game.state !== 'play') return;
   paused = force !== undefined ? force : !paused;
   $('pause').classList.toggle('hidden', !paused);
-  if (paused) for (const f of world.flippers) f.pressed = false;
+  if (paused) lacher();
+}
+// commandes relâchées (pause, fenêtre quittée) : sans cela, un relâchement perdu laissait le lanceur tiré ou un flipper levé
+function lacher() {
+  for (const f of world.flippers) f.pressed = false;
+  game.plungerHeld = false; game.plungerPull = 0;
+  activePointers.clear();
 }
 $('playBtn').addEventListener('click', startGame);
 $('resumeBtn').addEventListener('click', () => togglePause(false));
-$('quitBtn').addEventListener('click', () => { togglePause(false); game.state = 'attract'; world.balls.length = 0; showTitle(); });
+$('quitBtn').addEventListener('click', () => { togglePause(false); partie++; game.state = 'attract'; game.timers.length = 0; world.balls.length = 0; world.takeEvents(); dmd.clearQueue(); view.remiseAZero(); showTitle(); });
+// un bouton cliqué garde le focus : Entrée (lanceur) l'actionnait de nouveau en pleine partie
+$('corner').addEventListener('click', () => document.activeElement?.blur?.());
 document.addEventListener('visibilitychange', () => { if (document.hidden) togglePause(true); });
 
 // boutons du coin
@@ -209,8 +222,11 @@ function side(e) {
 }
 window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
-  if (e.code === 'Tab' || e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+  const enJeu = game.state === 'play';
+  if (e.code === 'Space' || e.code.startsWith('Arrow') || (enJeu && (e.code === 'Tab' || (e.code === 'Enter' && !paused)))) e.preventDefault();
   if (e.repeat) return;
+  // écran titre ou pause : un bouton choisi au clavier garde son action
+  if ((!enJeu || paused) && (e.code === 'Enter' || e.code === 'NumpadEnter') && document.activeElement?.closest?.('button, a')) return;
   sound.init();
   if (game.state !== 'play') {
     if (naming) return;
@@ -237,7 +253,7 @@ window.addEventListener('keyup', (e) => {
   if (s) { game.flipper(s, false); return; }
   if (e.code === 'Space' || e.code === 'Enter' || e.code === 'ArrowDown' || e.code === 'NumpadEnter') game.plunger(false);
 });
-window.addEventListener('blur', () => { for (const f of world.flippers) f.pressed = false; });
+window.addEventListener('blur', lacher);
 
 // ───────────────────────── tactile ─────────────────────────
 const touchMode = matchMedia('(pointer: coarse)').matches;
@@ -360,7 +376,7 @@ function frameBody(now) {
     // tunnel, cage, gouffre : la musique passe « sous terre » par le timbre ; le vrai morceau des Enfers ne vient
     // que si la bille y reste (avant : une mesure lente de 4 s à chaque passage, le rythme semblait se casser)
     underT = !paused && world.balls.length && world.balls.every((b) => b.state === 'tunnel' || b.state === 'held') ? underT + dt : 0;
-    const mstate = game.state !== 'play' ? 'attract' : game.mbActive ? (game.ascension ? 'ascension' : 'battle') : underT > 3 ? 'underworld' : 'play';
+    const mstate = game.state !== 'play' ? 'attract' : game.mbActive ? (game.finale ? 'ascension' : 'battle') : underT > 3 ? 'underworld' : 'play';
     sound.music.update({ state: mstate, under: underT > 0.15, gods: game.godDone, level: game.level, slow: !!view.slow });
   }
   dmd.update(dt, idle);
@@ -370,6 +386,9 @@ function frameBody(now) {
   if (++hudTick % 6 === 0) updateHud();
   if (fpsOn && hudTick % 20 === 0) $('fps').textContent = `${Math.round(view.fps || 0)} i/s${view.halfRate ? ' (mode 30)' : ''} · netteté ${7 - (view.qualityLevel || 0)}/7 · détails ${4 - (view.detailLevel || 0)}/4${view.mobile ? ' · mobile' : ''} · ${gpuName()}`;
 }
+// la carte graphique a redémarré (pilote, mise en veille, carte saturée) : la partie attend au lieu de continuer sans image
+view.renderer.domElement.addEventListener('webglcontextlost', () => { togglePause(true); toast('Carte graphique interrompue…'); });
+view.renderer.domElement.addEventListener('webglcontextrestored', () => { view.rallumer().catch((e) => console.error('reprise', e)); toast('Affichage rétabli'); });
 showTitle();
 // démarrage : fusion des objets immobiles, puis compilation des shaders en parallèle (la page reste
 // réactive) ; la boucle d'affichage démarre quand tout est prêt (20 s au plus)

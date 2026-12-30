@@ -120,6 +120,7 @@ export class CartoonFX {
   burst(word, color, x, y, h = 4, size = 7, minGap = 0) {
     if (minGap && this.now - this.lastBurst < minGap) return;
     this.lastBurst = this.now;
+    if (this.view.cine && (this.view.cine.kind === 'gros' || this.view.cine.kind === 'voyage')) { size *= 0.55; y += 6; }      // gros plan : au-dessus de la bille, pas devant
     const mat = new THREE.SpriteMaterial({ map: this.tex(word, color), transparent: true, depthTest: false, depthWrite: false, toneMapped: false });
     mat.rotation = (Math.random() - 0.5) * 0.35;
     const s = new THREE.Sprite(mat);

@@ -24,7 +24,7 @@ export class JeuTheme {
   resetGame() {
     this.score = 0; this.ball = 1; this.extraBalls = 0; this.level = 1; this.rescues = 0;
     this.godProg = Object.fromEntries(GODS.map((g) => [g.id, 0])); this.godDone = Object.fromEntries(GODS.map((g) => [g.id, false]));
-    this.godsCompleted = 0; this.mbReady = false; this.mbActive = false; this.ascension = false;
+    this.godsCompleted = 0; this.mbReady = false; this.mbActive = false; this.ascension = false; this.finale = false; this.finales = 0; this.plungerHeld = false; this.plungerPull = 0;      // ascension : finale gagnée ; finale : en cours
     this.jackpotLit = {}; this.superLit = false; this.jackpots = 0; this.extraLit = false;
     this.moment = null; this.momentN = 0; this.rangees = 0; this.sauvetages = 0; this.palier = 0; this.sauves = 0; this.objectifs();
     this.resetBall();
@@ -32,6 +32,7 @@ export class JeuTheme {
   // les quêtes s'allongent d'un niveau à l'autre
   objectifs() { for (const g of GODS) { g.goal0 ??= g.goal; g.goal = Math.ceil(g.goal0 * (1 + 0.6 * (this.level - 1))); } }
   resetBall() {
+    this.w.liberer();
     if (this.w.disc) this.w.disc.ouvert = false; for (const p of this.w.portals) p.open = false; this.manegeDans = 1;
     this.sauveeCetteBalle = false; this.bonusMult = 1; this.lanesLit = this.t.lanes.map(() => false); this.standLit = this.t.standups.map(() => false);
     for (const d of this.t.drops) this.w.setDrop(d.id, true);
@@ -206,7 +207,7 @@ export class JeuTheme {
     this.tickMoment('tir');
     if (this.mbActive && this.jackpotLit[id]) {
       this.jackpotLit[id] = false; this.jackpots++;
-      const j = (1000000 + 250000 * this.jackpots) * (this.ascension ? 2 : 1); this.add(j);
+      const j = (1000000 + 250000 * this.jackpots) * (this.finale ? 2 : 1); this.add(j);
       this.msg('JACKPOT', fmt(j * this.level), { dur: 2, style: 'flash' }); this.title('JACKPOT', fmt(j * this.level), GOD[q].color); this.sfx('jackpot'); this.fx('jackpot', { god: q });
       if (this.major.every((m) => !this.jackpotLit[m])) { this.superLit = true; this.msg('SUPER JACKPOT', this.th.textes.superOu, { dur: 2.2 }); }
     }
@@ -239,7 +240,7 @@ export class JeuTheme {
     if (!this.tilted) {
       this.add(75000); this.progress('scoop', 1);
       if (this.mbActive && this.superLit) {
-        this.superLit = false; const v = 5000000 * (this.ascension ? 2 : 1); this.add(v); hold = 2;
+        this.superLit = false; const v = 5000000 * (this.finale ? 2 : 1); this.add(v); hold = 2;
         this.msg('SUPER JACKPOT', fmt(v * this.level), { dur: 3, style: 'flash' }); this.title('SUPER JACKPOT', fmt(v * this.level), '#ffffff', { big: true }); this.sfx('superJackpot'); this.fx('jackpot', { god: 'scoop', big: true });
         for (const m of this.major) this.jackpotLit[m] = true;
       } else if (this.mbReady && !this.mbActive) { hold = 2.6; this.startMultiball(); }
@@ -276,7 +277,7 @@ export class JeuTheme {
 
   startMultiball() {
     const x = this.th.textes, fin = this.ascension, n = fin ? 6 : 3;
-    this.mbReady = false; this.mbActive = true; this.lightJackpots(); this.saveUntil = this.time + (fin ? 20 : 14);
+    this.mbReady = false; this.mbActive = true; this.finale = fin; if (fin) this.finales++; this.lightJackpots(); this.saveUntil = this.time + (fin ? 20 : 14);
     if (this.moment) this.endMoment(false);
     this.msg(fin ? x.finale : x.multi, `${n} BILLES !`, { dur: 3, style: 'flash' }); this.title(fin ? x.finale : x.multi, `${n} BILLES`, this.th.accent, { big: true }); this.sfx('multiball'); this.fx('multiball', { fin });
     for (let i = 0; i < n - 1; i++) this.autoLaunch(1.2 + i * 1.3);
@@ -285,7 +286,12 @@ export class JeuTheme {
   startStress() { this.ascension = true; this.startMultiball(); this.saveUntil = this.time + 60; }
   endMultiball() {
     this.mbActive = false; this.jackpotLit = {}; this.superLit = false; this.msg('FIN DU MULTIBALL', `${this.jackpots} JACKPOT${this.jackpots > 1 ? 'S' : ''}`, { dur: 2 });
-    if (this.ascension && this.godsCompleted === GODS.length) {
+    this.finirFinale();
+  }
+  // niveau suivant seulement après la grande finale elle-même : gagnée pendant un autre multibille, elle était sautée
+  finirFinale() {
+    const jouee = this.finale; this.finale = false;
+    if (jouee && this.godsCompleted === GODS.length) {
       this.ascension = false; this.level++; for (const g of GODS) { this.godDone[g.id] = false; this.godProg[g.id] = 0; } this.godsCompleted = 0; this.objectifs();
       this.after(2.2, () => this.msg(`NIVEAU ${this.level}`, `SCORES × ${this.level}`, { dur: 2.5, style: 'flash' }));
     }
@@ -316,7 +322,7 @@ export class JeuTheme {
   }
   endBall() {
     if (this.endingBall) return;
-    this.endingBall = true; this.mbActive = false; if (this.moment) this.endMoment(false); this.sfx('drain');
+    this.endingBall = true; this.finirFinale(); this.mbActive = false; if (this.moment) this.endMoment(false); this.sfx('drain');
     const s = this.stats, lignes = this.tilted ? [] : [['BUMPERS', s.bumpers * 1000], ['RAMPES', s.rampes * 25000], ['ORBITES', s.orbites * 20000], ['CIBLES', s.cibles * 5000]];
     const total = lignes.reduce((a, l) => a + l[1], 0) * this.bonusMult; let t = 0.6;
     for (const [n, v] of lignes) { this.after(t, () => { this.msg(`BONUS ${n}`, fmt(v * this.level), { dur: 0.55 }); this.sfx('bonusTick'); }); t += 0.6; }
